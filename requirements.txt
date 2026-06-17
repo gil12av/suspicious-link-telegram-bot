@@ -1,8 +1,9 @@
-python-telegram-bot==20.7
-requests==2.31.0
-scikit-learn>=1.6.0
-numpy>=1.26.0
-scipy>=1.11.4
-joblib>=1.4.0
-python-dotenv==1.0.0
-whois==0.9.27
+python-telegram-bot>=20.0
+requests>=2.25.0
+scikit-learn>=1.0.0
+numpy>=1.20.0
+scipy>=1.6.0
+joblib>=1.0.0
+python-dotenv>=0.15.0
+python-whois
+pytest>=7.0.0
