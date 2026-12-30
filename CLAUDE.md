@@ -53,5 +53,7 @@ The pipeline: `bot.py` → `app/telegram_bot.py` → `core/pipeline.py` → `ser
 - Threat feeds are downloaded to `feeds/` on first use and cached with TTL — first run may be slow.
 - ML model must be trained before running: `ml/models/text_clf.joblib` must exist.
 - `.env` must contain `BOT_TOKEN` (copy from `.env.example`); `URLHAUS_AUTH_KEY` is optional.
+- The bot opens user links only when `VISIT_SITES=1`. Set it only on an isolated server, never on a personal computer.
+- `python -m benchmark.run legit|phishing` measures accuracy; the phishing run must never contact the sites (`benchmark/guard.py`).
 - Never log message text, links, the bot token or the URLhaus key (it is part of the feed URL).
 - Python 3.12 is used (`.venv` and CI).

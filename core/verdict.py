@@ -38,7 +38,7 @@ def _warning_signs(result: UrlResult) -> List[str]:
 def _missing_checks(result: UrlResult) -> List[str]:
     missing = [f"{name} threat list" for name in result.feeds_unavailable]
     if result.num_redirects is None:
-        missing.append("where the link leads (the site did not respond)")
+        missing.append("where the link leads (the site was not opened)")
     if result.domain_age_days is None:
         missing.append("domain age")
     if result.ssl_valid is None:

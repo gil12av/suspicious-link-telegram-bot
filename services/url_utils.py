@@ -163,8 +163,15 @@ class BlockedAddressError(requests.RequestException):
     """הכתובת מובילה לרשת פנימית"""
 
 
+class VisitsDisabledError(requests.RequestException):
+    """פתיחת אתרים כבויה בסביבה הזו"""
+
+
 class PublicOnlySession(requests.Session):
     """
+    הדרך היחידה לפתוח קישור של משתמש. לא פותח כלום אלא אם VISIT_SITES=1,
+    כדי שקישור חשוד לא ייפתח בטעות ממחשב אישי.
+
     Session שמסרב לגשת לכתובות פנימיות. requests קורא ל-send גם על כל הפניה,
     ולכן הבדיקה חלה על כל תחנה בדרך. לא מגן מפני DNS rebinding.
     """
@@ -176,6 +183,8 @@ class PublicOnlySession(requests.Session):
         self.visited: List[str] = []  # כל כתובת שניסינו, גם אם לא ענתה
 
     def send(self, request, **kwargs):
+        if not config.visit_sites:
+            raise VisitsDisabledError("Site visits are turned off", request=request)
         self.visited.append(request.url)
         host = urlsplit(request.url).hostname or ""
         try:
