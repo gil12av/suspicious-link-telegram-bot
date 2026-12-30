@@ -6,9 +6,17 @@
 # - AnalysisResult: תוצאה מלאה הכוללת ניתוח טכני ו-ML
 # =============================================================================
 
-from dataclasses import dataclass
-from typing import List, Optional, Dict, Any
-from pathlib import Path
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import List, Optional
+
+
+class Verdict(Enum):
+    """התשובה למשתמש"""
+    DANGEROUS = "dangerous"
+    SUSPICIOUS = "suspicious"
+    NO_FINDINGS = "no_findings"
+    INCOMPLETE = "incomplete"
 
 
 @dataclass
@@ -21,7 +29,9 @@ class UrlResult:
     ssl_valid: Optional[bool]  # True=valid, False=invalid, None=unknown
     num_redirects: Optional[int]
     feeds_hit: List[str]  # רשימת מקורות שהתאימו (OpenPhish, URLhaus)
-    recommendation: str  # המלצה טקסטואלית מבוססת כללים
+    recommendation: str  # הסבר המסקנה למשתמש
+    feeds_unavailable: List[str] = field(default_factory=list)  # רשימות שלא נבדקו
+    verdict: Verdict = Verdict.INCOMPLETE
 
 
 @dataclass

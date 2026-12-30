@@ -101,3 +101,13 @@ class TestPipelineSmoke:
         analysis_result = result.results[0]
         assert analysis_result.ml_result.label == "unknown"
         assert "ML classification failed" in analysis_result.ml_result.reasons
+
+
+@patch('core.pipeline.ml_predict', side_effect=Exception("secret-path"))
+@patch('core.pipeline.analyze_url', side_effect=Exception("https://a.com/secret-path"))
+def test_message_content_is_not_logged(mock_analyze_url, mock_ml, caplog):
+    result = analyze_message("private words https://a.com/secret-path", ["https://b.com"])
+    assert result.extracted_urls == ["https://a.com/secret-path", "https://b.com"]
+    assert "Link analysis failed" in caplog.text
+    assert "secret-path" not in caplog.text
+    assert "private words" not in caplog.text

@@ -34,10 +34,12 @@ The pipeline: `bot.py` → `app/telegram_bot.py` → `core/pipeline.py` → `ser
 
 **`core/schemas.py`** defines the data contracts (`MessageAnalysis`, `AnalysisResult`, `UrlResult`, `MlResult`) passed between layers.
 
+**`core/verdict.py`** turns the check results into one `Verdict`. A check that could not run must be reported as not checked, never as clean. The ML result is computed but not shown to users until it is measured.
+
 **`services/`**:
-- `url_utils.py` — URL extraction, normalization, expansion
-- `link_checker.py` — WHOIS domain age, SSL validation, redirect counting, rule-based recommendation text
-- `feeds.py` — OpenPhish + URLhaus threat feed download, local caching with TTL, domain matching
+- `url_utils.py` — URL extraction, normalization, redirect following; `PublicOnlySession` blocks internal addresses, use it for every request to a user-supplied URL
+- `link_checker.py` — WHOIS domain age, SSL validation, `analyze_url()`
+- `feeds.py` — OpenPhish + URLhaus threat feed download, local caching with TTL, host and path matching
 
 **`ml/`**:
 - `ml_infer.py` — loads `ml/models/text_clf.joblib` and runs inference; the model file must exist (train first)
@@ -50,5 +52,6 @@ The pipeline: `bot.py` → `app/telegram_bot.py` → `core/pipeline.py` → `ser
 
 - Threat feeds are downloaded to `feeds/` on first use and cached with TTL — first run may be slow.
 - ML model must be trained before running: `ml/models/text_clf.joblib` must exist.
-- `.env` must contain `BOT_TOKEN` (copy from `.env.example`).
+- `.env` must contain `BOT_TOKEN` (copy from `.env.example`); `URLHAUS_AUTH_KEY` is optional.
+- Never log message text, links, the bot token or the URLhaus key (it is part of the feed URL).
 - Python 3.12 is used (`.venv` and CI).

@@ -2,14 +2,14 @@
 
 Telegram bot (ClickSafe) that analyzes messages and URLs to detect phishing / suspicious links using:
 - Threat-intel URL feeds (OpenPhish + URLhaus)
-- Technical checks (domain age via WHOIS, SSL validation, redirect counting, URL normalization/expansion)
-- ML-based classification (scikit-learn pipeline)
+- Technical checks (domain age via WHOIS, SSL validation, where redirects lead)
 
 ## Features
 - Automatic link extraction
 - OpenPhish & URLhaus integration
-- Rule-based recommendation text
-- ML label + confidence
+- One verdict per link: dangerous, suspicious, no warning signs, or could not fully check
+- Says which checks could not run instead of treating them as clean
+- An experimental ML classifier runs but is not shown, because it has not been measured yet
 - Telegram message response per detected URL
 
 ## Current project status (brief)
@@ -24,9 +24,10 @@ Telegram bot (ClickSafe) that analyzes messages and URLs to detect phishing / su
 - `app/telegram_bot.py`: Telegram handlers and bot lifecycle
 - `core/pipeline.py`: orchestrates extraction → technical analysis → ML → aggregation
 - `core/config.py`: configuration (BOT_TOKEN, paths, feed URLs, TTL, timeouts)
-- `services/url_utils.py`: URL extraction/normalization/expansion
+- `core/verdict.py`: turns all check results into one verdict
+- `services/url_utils.py`: URL extraction, normalization and redirect following (blocks internal addresses)
 - `services/feeds.py`: threat-feed download + local matching
-- `services/link_checker.py`: WHOIS/SSL/redirects + rule-based recommendation
+- `services/link_checker.py`: WHOIS, SSL and the full technical analysis of a link
 - `ml/`: training + inference code (`ml/ml_infer.py`, `ml/train_text_classifier.py`, `ml/ml_features.py`)
 - `tests/`: pytest suite
 
@@ -42,6 +43,7 @@ python -m pip install -r requirements.txt
 
 ### 2) Configure environment
 - Copy `.env.example` to `.env` and set `BOT_TOKEN`.
+- Optional: set `URLHAUS_AUTH_KEY` (free from https://auth.abuse.ch/). Without it, URLhaus is reported as not checked.
 
 ### 3) Run the bot
 
