@@ -86,9 +86,8 @@ def analyze_url(url: str) -> UrlResult:
         ssl_valid=check_ssl_valid(ssl_target),
         num_redirects=resolution.num_redirects,
         feeds_hit=feeds.hits,
-        recommendation="",
         feeds_unavailable=feeds.unavailable,
         feeds_similar=feeds.similar,
     )
-    result.verdict, result.recommendation = decide(result)
+    result.verdict, result.reasons = decide(result)
     return result

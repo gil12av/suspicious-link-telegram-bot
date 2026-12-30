@@ -69,12 +69,11 @@ def analyze_message(message_text: str, linked_urls: Iterable[str] = ()) -> Messa
                 url_result=UrlResult(
                     original_url=url,
                     normalized_url=url,
-                    domain="unknown",
+                    domain="",
                     domain_age_days=None,
                     ssl_valid=None,
                     num_redirects=None,
                     feeds_hit=[],
-                    recommendation="Error analyzing link, please try again later.",
                     feeds_unavailable=feed_names()
                 ),
                 ml_result=MlResult(

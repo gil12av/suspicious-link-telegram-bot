@@ -24,6 +24,8 @@ Telegram bot (ClickSafe) that analyzes messages and URLs to detect phishing / su
 - `app/telegram_bot.py`: Telegram handlers and bot lifecycle
 - `core/pipeline.py`: orchestrates extraction → technical analysis → ML → aggregation
 - `core/config.py`: configuration (BOT_TOKEN, paths, feed URLs, TTL, timeouts)
+- `core/conversation.py`: Hebrew replies to messages without a link, help and safety advice
+- `core/formatters.py`: Hebrew reply for a checked link
 - `core/verdict.py`: turns all check results into one verdict
 - `services/url_utils.py`: URL extraction, normalization and redirect following (blocks internal addresses)
 - `services/feeds.py`: threat-feed download + local matching

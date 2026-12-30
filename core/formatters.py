@@ -1,80 +1,86 @@
 # =============================================================================
-# כלי עיצוב הודעות לבוט טלגרם
-# קובץ זה מכיל פונקציות לעיצוב תוצאות הניתוח להודעות טלגרם:
-# - עיצוב תוצאה בודדת של קישור
-# - עיצוב תגובות שגיאה
-# - שמירה על פורמט ההודעות הקיים
+# תשובת הבוט על קישור: קודם מסקנה וסיבה, והפרטים הטכניים מקופלים בסוף
+# הטקסט הוא HTML של טלגרם, ולכן כל מה שמגיע מבחוץ עובר escape
 # =============================================================================
 
-from core.schemas import AnalysisResult, MessageAnalysis, Verdict
+import re
+from html import escape
+
+from core.schemas import AnalysisResult, MessageAnalysis, UrlResult, Verdict
+from core.verdict import missing_checks
+from services.url_utils import get_host
 
 HEADLINES = {
-    Verdict.DANGEROUS: "🚨 WARNING: dangerous link",
-    Verdict.SUSPICIOUS: "⚠️ Suspicious link",
-    Verdict.NO_FINDINGS: "🔎 No warning signs found",
-    Verdict.INCOMPLETE: "❔ Could not fully check this link",
+    Verdict.DANGEROUS: "🚨 <b>לא להיכנס לקישור הזה!</b>",
+    Verdict.SUSPICIOUS: "⚠️ <b>הקישור הזה נראה לי חשוד</b>",
+    # לא 👍 או ✅: מי שקורא רק את השורה הראשונה יבין מזה שהאתר בטוח
+    Verdict.NO_FINDINGS: "🔎 <b>לא מצאתי משהו חשוד</b>",
+    Verdict.INCOMPLETE: "🤷 <b>לא הצלחתי לבדוק את הקישור עד הסוף</b>",
 }
 
+ADVICE = {
+    Verdict.DANGEROUS: "הכי בטוח למחוק את ההודעה ולא למסור שום פרט.",
+    Verdict.SUSPICIOUS: (
+        "עדיף לא להזין שם סיסמה או פרטי אשראי. אם זה אמור להיות גוף מוכר, "
+        "כמו בנק או חברת משלוחים, כדאי להיכנס לאתר שלו ישירות ולא דרך הקישור."
+    ),
+    Verdict.NO_FINDINGS: (
+        "זו לא הבטחה שהאתר בטוח. אם מבקשים שם סיסמה או תשלום, "
+        "שווה לוודא שזו באמת הכתובת הרשמית."
+    ),
+    Verdict.INCOMPLETE: "עד שיהיה ברור יותר, עדיף להתייחס אליו בזהירות ולא למסור פרטים.",
+}
 
-def _feeds_line(hits: list[str], unavailable: list[str]) -> str:
-    parts = []
-    if hits:
-        parts.append(f"found in {', '.join(hits)}")
-    elif len(unavailable) < 2:
-        parts.append("Not listed")
-    if unavailable:
-        parts.append(f"not checked: {', '.join(unavailable)}")
-    return f"🧰 Threat lists: {'; '.join(parts)}"
+MAX_LINK_LENGTH = 60
 
 
-def format_analysis_result(result: AnalysisResult) -> str:
-    """
-    מעצב תוצאת ניתוח קישור להודעה בטלגרם: קודם המסקנה, אחר כך הפרטים.
-    תוצאת ה-ML לא מוצגת עד שיימדד שהיא אמינה.
-    """
-    url = result.url_result
-    ssl = {True: "Valid", False: "Invalid", None: "Unknown"}[url.ssl_valid]
-    age = "Unknown" if url.domain_age_days is None else f"{url.domain_age_days} days"
-    redirects = "Unknown" if url.num_redirects is None else url.num_redirects
+def _short_link(url: str) -> str:
+    """הקישור כטקסט קצר ולא לחיץ"""
+    link = re.sub(r"^https?://", "", url, flags=re.IGNORECASE).rstrip("/")
+    if len(link) > MAX_LINK_LENGTH:
+        link = link[:MAX_LINK_LENGTH] + "…"
+    return f"<code>{escape(link)}</code>"
 
+
+def _details(url: UrlResult) -> str:
+    age = "לא ידוע" if url.domain_age_days is None else f"{url.domain_age_days:,} ימים"
+    ssl = {True: "תקינה", False: "לא תקינה", None: "לא נבדקה"}[url.ssl_valid]
+    redirects = "לא ידוע" if url.num_redirects is None else url.num_redirects
+    if url.feeds_hit:
+        feeds = f"נמצא ב-{', '.join(url.feeds_hit)}"
+    elif len(url.feeds_unavailable) >= 2:
+        feeds = "לא נבדקו"
+    else:
+        feeds = "לא נמצא"
+        if url.feeds_unavailable:
+            feeds += f" (לא נבדק ב-{url.feeds_unavailable[0]})"
     return (
-        f"{HEADLINES[url.verdict]}\n\n"
-        f"🔗 Link: {url.original_url}\n"
-        f"🌐 Leads to: {url.domain}\n\n"
-        f"{url.recommendation}\n\n"
-        f"{_feeds_line(url.feeds_hit, url.feeds_unavailable)}\n"
-        f"📅 Domain age: {age}\n"
-        f"🔒 SSL: {ssl}\n"
-        f"↪️ Redirects: {redirects}"
+        "<blockquote expandable>פרטים טכניים\n"
+        f"גיל הדומיין: {age}\n"
+        f"תעודת אבטחה: {ssl}\n"
+        f"מספר הפניות: {redirects}\n"
+        f"רשימות הונאה: {feeds}</blockquote>"
     )
 
 
+def format_analysis_result(result: AnalysisResult) -> str:
+    """תוצאת ה-ML לא מוצגת עד שיימדד שהיא אמינה."""
+    url = result.url_result
+    lines = [HEADLINES[url.verdict], _short_link(url.original_url)]
+    started_at = get_host(url.normalized_url).removeprefix("www.")
+    if url.domain and url.domain.removeprefix("www.") != started_at:
+        lines.append(f"מוביל אל {_short_link(url.domain)}")
+
+    if url.reasons:
+        lines += ["", "<b>למה?</b>", *(f"• {escape(reason)}" for reason in url.reasons)]
+    lines += ["", ADVICE[url.verdict]]
+
+    missing = missing_checks(url)
+    if missing and url.verdict is not Verdict.DANGEROUS:
+        lines += ["", f"<i>מה לא הצלחתי לבדוק: {escape(', '.join(missing))}.</i>"]
+    return "\n".join([*lines, "", _details(url)])
+
+
 def format_message_analysis(analysis: MessageAnalysis) -> list[str]:
-    """
-    מעצב ניתוח מלא של הודעה לרשימת הודעות טלגרם
-
-    Args:
-        analysis: MessageAnalysis עם כל התוצאות
-
-    Returns:
-        רשימת הודעות מעוצבות (אחת לכל קישור)
-    """
-    if not analysis.extracted_urls:
-        return [None]  # sentinel: no URL found
-
-    messages = []
-    for result in analysis.results:
-        try:
-            message = format_analysis_result(result)
-            messages.append(message)
-        except Exception as e:
-            # במקרה של שגיאה בעיצוב, נשלח הודעת שגיאה
-            error_msg = f"❌ Error formatting result for {result.url_result.original_url}, try again later"
-            messages.append(error_msg)
-
-    return messages
-
-
-def format_error_message(error_type: str = "general") -> str:
-    """מעצב הודעת שגיאה כללית"""
-    return "❌ An unexpected error occurred, we are handling it. "
+    """הודעה אחת לכל קישור. רשימה ריקה אם אין קישורים."""
+    return [format_analysis_result(result) for result in analysis.results]

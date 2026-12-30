@@ -1,21 +1,26 @@
 # =============================================================================
-# אפליקציית בוט טלגרם
-# קובץ זה מכיל רק את הלוגיקה הספציפית לטלגרם:
-# - טיפול באירועי טלגרם (/start, הודעות טקסט)
-# - ניהול מחזור חיי הבוט
-# - לוגינג ושגיאות
+# אפליקציית בוט טלגרם: קבלת הודעות ושליחת תשובות
+# הניסוחים נמצאים ב-core/conversation.py וב-core/formatters.py
 # =============================================================================
 
-from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
-from telegram import MessageEntity, Update, InlineKeyboardButton, InlineKeyboardMarkup
-
+import asyncio
 import logging
 
-from core.config import config
-from core.pipeline import analyze_message
-from core.formatters import format_message_analysis, format_error_message
+from telegram import (
+    BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, MessageEntity, Update,
+)
+from telegram.constants import ChatAction, ChatType, ParseMode
+from telegram.ext import (
+    ApplicationBuilder, CallbackQueryHandler, CommandHandler, ContextTypes, Defaults, MessageHandler, filters,
+)
 
-# הגדרת לוג
+from core import conversation
+from core.config import config
+from core.conversation import Intent
+from core.formatters import format_message_analysis
+from core.pipeline import analyze_message
+from core.schemas import Verdict
+
 logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
     level=logging.INFO
@@ -25,125 +30,111 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
-ACTION_CHECK_ANOTHER = "check_another"
 ACTION_HOW_IT_WORKS = "how_it_works"
 ACTION_SAFETY_TIPS = "safety_tips"
+ACTION_ALREADY_CLICKED = "already_clicked"
+
+ACTION_REPLIES = {
+    ACTION_HOW_IT_WORKS: conversation.HOW_IT_WORKS,
+    ACTION_SAFETY_TIPS: conversation.SAFETY_TIPS,
+    ACTION_ALREADY_CLICKED: conversation.ALREADY_CLICKED,
+}
 
 
-def _main_menu_keyboard() -> InlineKeyboardMarkup:
-    """Inline actions shown after welcome and analysis replies."""
+def _menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("Check another URL", callback_data=ACTION_CHECK_ANOTHER)],
         [
-            InlineKeyboardButton("How it works", callback_data=ACTION_HOW_IT_WORKS),
-            InlineKeyboardButton("Safety tips", callback_data=ACTION_SAFETY_TIPS),
+            InlineKeyboardButton("🔍 מה אני בודק", callback_data=ACTION_HOW_IT_WORKS),
+            InlineKeyboardButton("🛡 טיפים", callback_data=ACTION_SAFETY_TIPS),
         ],
+        [InlineKeyboardButton("😟 כבר נכנסתי לקישור", callback_data=ACTION_ALREADY_CLICKED)],
     ])
 
 
-async def _send_followup_actions(message):
-    """Send a small follow-up with actions for the next step."""
-    await message.reply_text(
-        "Want to check another link? Send me a new URL or tap one of the options below.",
-        reply_markup=_main_menu_keyboard()
-    )
+def _after_warning() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("😟 כבר נכנסתי לקישור", callback_data=ACTION_ALREADY_CLICKED)],
+    ])
 
 
-# תגובה לפעולת /start
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    welcome_text = (
-        "Hi, I'm ClickSafe.\n\n"
-        "Send me any link and I'll check it for phishing signals like threat-feed matches, "
-        "SSL status, redirects and domain age.\n\n"
-        "You can paste a full URL like `https://example.com` whenever you're ready."
-    )
+    user = update.effective_user
     await update.message.reply_text(
-        welcome_text,
-        reply_markup=_main_menu_keyboard(),
-        parse_mode="Markdown"
+        conversation.welcome(user.first_name if user else None), reply_markup=_menu()
     )
 
 
-def _linked_urls(message) -> list[str]:
-    """קישורים שטלגרם זיהתה, כולל קישור שמסתתר מאחורי טקסט אחר"""
-    entities = message.parse_entities([MessageEntity.URL, MessageEntity.TEXT_LINK])
-    return [entity.url or text for entity, text in entities.items()]
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(conversation.HOW_IT_WORKS, reply_markup=_menu())
+
+
+def _text_and_links(message) -> tuple[str, list[str]]:
+    """הטקסט או הכיתוב, והקישורים שטלגרם זיהתה, כולל קישור שמסתתר מאחורי טקסט אחר"""
+    types = [MessageEntity.URL, MessageEntity.TEXT_LINK]
+    if message.text:
+        text, entities = message.text, message.parse_entities(types)
+    else:
+        text, entities = message.caption or "", message.parse_caption_entities(types)
+    return text.strip(), [entity.url or shown for entity, shown in entities.items()]
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """טיפול בהודעות טקסט עם קישורים"""
-    text = update.message.text.strip()
+    """הודעת טקסט, או תמונה עם כיתוב"""
+    message = update.message
+    is_private = message.chat.type == ChatType.PRIVATE
 
     try:
-        # הרצת צינור העיבוד
-        analysis = analyze_message(text, _linked_urls(update.message))
+        text, links = _text_and_links(message)
+        if is_private or links:
+            await message.chat.send_action(ChatAction.TYPING)
+        # הבדיקה איטית וחוסמת, ולכן רצה בצד כדי לא לתקוע את הבוט
+        analysis = await asyncio.to_thread(analyze_message, text, links)
 
-        # עיצוב התוצאות להודעות טלגרם
-        messages = format_message_analysis(analysis)
-
-        # No URL detected — reply with a friendly prompt + keyboard
-        if messages == [None]:
-            await update.message.reply_text(
-                "I didn't spot a link in that message.\n\n"
-                "Paste any URL (e.g. `https://example.com`) and I'll check it for you.",
-                reply_markup=_main_menu_keyboard(),
-                parse_mode="Markdown"
-            )
+        if not analysis.results:
+            # בקבוצה הבוט לא מתערב בשיחה שאין בה קישור
+            if is_private:
+                intent, reply = conversation.reply_without_link(text)
+                await message.reply_text(
+                    reply, reply_markup=_menu() if intent in (Intent.HELP, Intent.OTHER) else None
+                )
             return
 
-        # שליחת כל ההודעות
-        for message in messages:
-            await update.message.reply_text(message)
+        warned = False
+        for result, reply in zip(analysis.results, format_message_analysis(analysis)):
+            is_warning = result.url_result.verdict in (Verdict.DANGEROUS, Verdict.SUSPICIOUS)
+            warned = warned or is_warning
+            await message.reply_text(
+                reply, do_quote=True, reply_markup=_after_warning() if is_warning else None
+            )
+        if warned and is_private and conversation.says_already_clicked(text):
+            await message.reply_text(conversation.ALREADY_CLICKED)
 
-        await _send_followup_actions(update.message)
-
-    except Exception as e:
+    except Exception:
         logger.exception("Error processing message")
-        await update.message.reply_text(format_error_message())
+        await message.reply_text(conversation.ERROR)
+
+
+async def handle_not_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """מדבקה, הקלטה או תמונה בלי כיתוב"""
+    await update.message.reply_text(conversation.NOT_TEXT)
 
 
 async def handle_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle inline button actions."""
+    """לחיצה על כפתור. כפתור ישן מהודעה קודמת מקבל את ההסבר הכללי."""
     query = update.callback_query
     await query.answer()
-
-    if query.data == ACTION_CHECK_ANOTHER:
-        await query.message.reply_text(
-            "Send me the next URL and I'll analyze it for you.",
-            reply_markup=_main_menu_keyboard()
-        )
-        return
-
-    if query.data == ACTION_HOW_IT_WORKS:
-        await query.message.reply_text(
-            "I review the link using a few signals:\n"
-            "1. Threat intelligence feeds\n"
-            "2. SSL availability\n"
-            "3. Redirect behavior\n"
-            "4. Domain age when available\n\n"
-            "Then I give one answer with the reasons, and tell you what I could not check. "
-            "No check can guarantee that a site is safe.",
-            reply_markup=_main_menu_keyboard()
-        )
-        return
-
-    if query.data == ACTION_SAFETY_TIPS:
-        await query.message.reply_text(
-            "Quick safety tips:\n"
-            "- Avoid entering passwords after opening unexpected links\n"
-            "- Be extra careful with login, wallet, banking, and delivery pages\n"
-            "- Check the domain carefully for misspellings\n"
-            "- If something feels off, do not continue",
-            reply_markup=_main_menu_keyboard()
-        )
-        return
+    await query.message.reply_text(ACTION_REPLIES.get(query.data, conversation.HOW_IT_WORKS))
 
 
-# מטפל שגיאות גלובלי – כדי שלא תראה שוב את 'No error handlers are registered'
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE):
-    logging.exception("Unhandled error", exc_info=context.error)
-    if hasattr(update, "message") and update.message:
-        await update.message.reply_text(format_error_message())
+    logger.error("Unhandled error", exc_info=context.error)
+
+
+async def _set_commands(app):
+    await app.bot.set_my_commands([
+        BotCommand("start", "להתחיל"),
+        BotCommand("help", "מה אני בודק"),
+    ])
 
 
 def create_app():
@@ -151,14 +142,21 @@ def create_app():
     if not config.bot_token:
         raise ValueError("BOT_TOKEN not found in environment variables")
 
-    app = ApplicationBuilder().token(config.bot_token).build()
+    defaults = Defaults(
+        parse_mode=ParseMode.HTML,
+        # תצוגה מקדימה הופכת גם קישור מסוכן ללחיץ
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+    )
+    app = ApplicationBuilder().token(config.bot_token).defaults(defaults).post_init(_set_commands).build()
 
-    # רישום ה-handlers
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    new_message = filters.UpdateType.MESSAGE
+    not_text = filters.PHOTO | filters.VIDEO | filters.VOICE | filters.AUDIO | filters.Sticker.ALL | filters.Document.ALL
+    app.add_handler(CommandHandler("start", start, filters=new_message))
+    app.add_handler(CommandHandler("help", help_command, filters=new_message))
+    app.add_handler(MessageHandler(new_message & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, handle_message))
+    app.add_handler(MessageHandler(new_message & filters.ChatType.PRIVATE & not_text, handle_not_text))
     app.add_handler(CallbackQueryHandler(handle_action))
     app.add_error_handler(on_error)
-
     return app
 
 
