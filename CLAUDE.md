@@ -1,0 +1,55 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+# Activate virtualenv (required before all commands)
+source .venv/bin/activate
+
+# Run the bot
+python bot.py
+
+# Run all tests
+python -m pytest
+
+# Run a single test file
+python -m pytest tests/test_pipeline.py -v
+
+# Train the ML model (required before first run)
+python ml/train_text_classifier.py
+
+# npm shortcuts (optional)
+npm run start    # bot
+npm run test     # pytest
+npm run train    # ml training
+```
+
+## Architecture
+
+The pipeline: `bot.py` → `app/telegram_bot.py` → `core/pipeline.py` → `services/*` + `ml/ml_infer.py`
+
+**`core/pipeline.py`** is the central orchestrator — `analyze_message()` extracts URLs, runs technical analysis on each, runs ML classification, then returns a `MessageAnalysis` object.
+
+**`core/schemas.py`** defines the data contracts (`MessageAnalysis`, `AnalysisResult`, `UrlResult`, `MlResult`) passed between layers.
+
+**`services/`**:
+- `url_utils.py` — URL extraction, normalization, expansion
+- `link_checker.py` — WHOIS domain age, SSL validation, redirect counting, rule-based recommendation text
+- `feeds.py` — OpenPhish + URLhaus threat feed download, local caching with TTL, domain matching
+
+**`ml/`**:
+- `ml_infer.py` — loads `ml/models/text_clf.joblib` and runs inference; the model file must exist (train first)
+- `train_text_classifier.py` — trains and saves the scikit-learn pipeline
+- `ml_features.py` — feature engineering shared between training and inference
+
+**`core/config.py`** — single source for BOT_TOKEN, feed URLs, TTL, model path, timeouts.
+
+## Key notes
+
+- `linkChecker.py` at root is **legacy**; the maintained implementation is `services/link_checker.py`.
+- Threat feeds are downloaded to `feeds/` on first use and cached with TTL — first run may be slow.
+- ML model must be trained before running: `ml/models/text_clf.joblib` must exist.
+- `.env` must contain `BOT_TOKEN` (copy from `.env.example`).
+- Python 3.9 is used (`.venv` is 3.9).
