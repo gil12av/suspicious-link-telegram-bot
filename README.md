@@ -14,9 +14,8 @@ Telegram bot (ClickSafe) that analyzes messages and URLs to detect phishing / su
 
 ## Current project status (brief)
 - **Working end-to-end path**: `bot.py` → `app/telegram_bot.py` → `core/pipeline.py` → `services/*` + `ml/ml_infer.py`
-- **Test coverage**: unit tests exist for URL utils, feeds logic, and pipeline smoke tests (`27 passed`)
+- **Tests**: run on every pull request with GitHub Actions (Python 3.12)
 - **Known “project hygiene” notes**
-  - `linkChecker.py` is a **legacy** script; the maintained implementation is `services/link_checker.py`
   - Feed refresh downloads files into `feeds/` and caches with TTL (first run can be slower)
   - ML inference expects a saved model at `ml/models/text_clf.joblib` (train via `ml/train_text_classifier.py`)
 
@@ -35,7 +34,7 @@ Telegram bot (ClickSafe) that analyzes messages and URLs to detect phishing / su
 ### 1) Create a virtualenv and install dependencies
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -U pip
 python -m pip install -r requirements.txt

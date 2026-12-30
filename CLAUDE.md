@@ -48,8 +48,7 @@ The pipeline: `bot.py` → `app/telegram_bot.py` → `core/pipeline.py` → `ser
 
 ## Key notes
 
-- `linkChecker.py` at root is **legacy**; the maintained implementation is `services/link_checker.py`.
 - Threat feeds are downloaded to `feeds/` on first use and cached with TTL — first run may be slow.
 - ML model must be trained before running: `ml/models/text_clf.joblib` must exist.
 - `.env` must contain `BOT_TOKEN` (copy from `.env.example`).
-- Python 3.9 is used (`.venv` is 3.9).
+- Python 3.12 is used (`.venv` and CI).

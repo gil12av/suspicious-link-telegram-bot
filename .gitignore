@@ -1,9 +1,19 @@
+# Python
 __pycache__/
-.env
 *.pyc
+.pytest_cache/
 venv/
 .venv/
+
+# Secrets
+.env
 .env.*
+!.env.example
+
+# Local data
 data/messages.jsonl
-feeds/*.txt
-feeds/*.csv
+feeds/
+
+# Other
+node_modules/
+.DS_Store
