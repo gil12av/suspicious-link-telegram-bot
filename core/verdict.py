@@ -14,61 +14,49 @@ MANY_REDIRECTS = 3
 REQUIRED_FEED = "OpenPhish"
 
 
+def _days_ago(days: int) -> str:
+    if days <= 0:
+        return "היום"
+    return {1: "אתמול", 2: "לפני יומיים"}.get(days, f"לפני {days} ימים")
+
+
 def _warning_signs(result: UrlResult) -> List[str]:
     signs = []
     if result.feeds_similar:
-        signs.append(
-            "The same page, with different parameters, is a known threat "
-            f"({', '.join(result.feeds_similar)})"
-        )
+        signs.append(f"אותו דף, עם פרטים קצת שונים, מופיע ברשימת הונאות ({', '.join(result.feeds_similar)})")
     # גם אם הכתובת מפנה בהמשך לדומיין רגיל
     if is_ip_host(result.domain) or is_ip_host(get_host(result.normalized_url)):
-        signs.append("The link uses a raw IP address instead of a site name")
+        signs.append("במקום שם של אתר יש בקישור מספרים (כתובת IP). אתרים רגילים לא עושים את זה")
     if "@" in urlsplit(result.normalized_url).netloc:
-        signs.append("The link hides its real address behind an @ sign")
+        signs.append("יש בקישור סימן @ שמסתיר לאן הוא באמת מוביל")
     if result.domain_age_days is not None and result.domain_age_days < NEW_DOMAIN_DAYS:
-        signs.append(f"The domain is very new ({result.domain_age_days} days)")
+        signs.append(f"האתר חדש מאוד, הדומיין נרשם {_days_ago(result.domain_age_days)}")
     if result.ssl_valid is False:
-        signs.append("The SSL certificate is invalid")
+        signs.append("תעודת האבטחה של האתר לא תקינה")
     if result.num_redirects is not None and result.num_redirects >= MANY_REDIRECTS:
-        signs.append(f"The link redirects many times ({result.num_redirects})")
+        signs.append(f"הקישור מקפיץ בין כמה כתובות ({result.num_redirects}) לפני שמגיעים לאתר")
     return signs
 
 
-def _missing_checks(result: UrlResult) -> List[str]:
-    missing = [f"{name} threat list" for name in result.feeds_unavailable]
+def missing_checks(result: UrlResult) -> List[str]:
+    missing = []
     if result.num_redirects is None:
-        missing.append("where the link leads (the site was not opened)")
-    if result.domain_age_days is None:
-        missing.append("domain age")
+        missing.append("לאן הקישור מוביל")
     if result.ssl_valid is None:
-        missing.append("SSL certificate")
+        missing.append("תעודת האבטחה")
+    if result.domain_age_days is None:
+        missing.append("גיל האתר")
+    missing += [f"רשימת {name}" for name in result.feeds_unavailable]
     return missing
 
 
-def decide(result: UrlResult) -> Tuple[Verdict, str]:
-    """מחזיר את המסקנה ואת ההסבר למשתמש"""
-    missing = _missing_checks(result)
-    not_checked = f"\nNot checked: {', '.join(missing)}." if missing else ""
-
+def decide(result: UrlResult) -> Tuple[Verdict, List[str]]:
+    """מחזיר את המסקנה ואת הסיבות לה"""
     if result.feeds_hit:
-        return Verdict.DANGEROUS, (
-            f"This link appears in a list of known threats ({', '.join(result.feeds_hit)}). "
-            "Do not open it or enter any details."
-        )
-
+        return Verdict.DANGEROUS, [f"הוא מופיע ברשימה של הונאות מוכרות ({', '.join(result.feeds_hit)})"]
     signs = _warning_signs(result)
     if signs:
-        listed = "\n".join(f"• {sign}" for sign in signs)
-        return Verdict.SUSPICIOUS, (
-            f"{listed}\nDo not enter passwords or payment details.{not_checked}"
-        )
-
+        return Verdict.SUSPICIOUS, signs
     if result.num_redirects is None or REQUIRED_FEED in result.feeds_unavailable:
-        return Verdict.INCOMPLETE, (
-            f"I could not complete the essential checks, so treat this link with care.{not_checked}"
-        )
-
-    return Verdict.NO_FINDINGS, (
-        f"None of the checks found a problem. This does not guarantee the site is safe.{not_checked}"
-    )
+        return Verdict.INCOMPLETE, []
+    return Verdict.NO_FINDINGS, []

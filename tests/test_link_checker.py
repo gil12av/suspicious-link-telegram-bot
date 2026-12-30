@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from core.schemas import UrlResult, Verdict
-from core.verdict import decide
+from core.verdict import decide, missing_checks
 from services.feeds import FeedCheck
 from services.link_checker import analyze_url, get_domain_age_days
 from services.url_utils import Resolution
@@ -34,7 +34,7 @@ def _result(**overrides):
     values = dict(
         original_url="https://example.com", normalized_url="https://example.com",
         domain="example.com", domain_age_days=900, ssl_valid=True, num_redirects=0,
-        feeds_hit=[], recommendation="", feeds_unavailable=[],
+        feeds_hit=[], feeds_unavailable=[],
     )
     return UrlResult(**{**values, **overrides})
 
@@ -58,8 +58,8 @@ def test_verdict(overrides, verdict):
 
 
 def test_missing_checks_are_named():
-    _, text = decide(_result(feeds_unavailable=["URLhaus"], domain_age_days=None))
-    assert "Not checked: URLhaus threat list, domain age." in text
+    result = _result(feeds_unavailable=["URLhaus"], domain_age_days=None)
+    assert missing_checks(result) == ["גיל האתר", "רשימת URLhaus"]
 
 
 def test_analyze_url_checks_the_original_and_the_final_link():

@@ -1,212 +1,84 @@
-"""Tests for core/formatters.py — message formatting logic."""
+"""Tests for the reply about a link."""
+import re
+
 import pytest
-from core.formatters import format_analysis_result, format_message_analysis
+
+from core.formatters import ADVICE, HEADLINES, format_analysis_result, format_message_analysis
 from core.schemas import AnalysisResult, MessageAnalysis, MlResult, UrlResult, Verdict
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def _log(scenario: str, expected: str, got, passed: bool = True):
-    status = "PASS" if passed else "FAIL"
-    print(f"\n  Scenario : {scenario}")
-    print(f"  Expected : {expected}")
-    print(f"  Got      : {got!r}")
-    print(f"  Status   : {status}")
-
-
-def _make_url_result(**overrides) -> UrlResult:
-    defaults = dict(
-        original_url="https://example.com",
-        normalized_url="https://example.com",
-        domain="example.com",
-        domain_age_days=365,
-        ssl_valid=True,
-        num_redirects=1,
-        feeds_hit=[],
-        recommendation="Looks fine.",
-        verdict=Verdict.NO_FINDINGS,
+def _analysis(**overrides) -> AnalysisResult:
+    values = dict(
+        original_url="https://example.com/login", normalized_url="https://example.com/login",
+        domain="example.com", domain_age_days=4000, ssl_valid=True, num_redirects=0,
+        feeds_hit=[], verdict=Verdict.NO_FINDINGS,
     )
-    return UrlResult(**{**defaults, **overrides})
+    ml = MlResult(label="legit", confidence=0.95, proba_vector=None, reasons=[])
+    return AnalysisResult(UrlResult(**{**values, **overrides}), ml)
 
 
-def _make_ml_result(**overrides) -> MlResult:
-    defaults = dict(label="legit", confidence=0.95, proba_vector=[0.05, 0.95], reasons=[])
-    return MlResult(**{**defaults, **overrides})
+def _text(**overrides) -> str:
+    return format_analysis_result(_analysis(**overrides))
 
 
-def _make_analysis(url_result=None, ml_result=None) -> AnalysisResult:
-    return AnalysisResult(
-        url_result=url_result or _make_url_result(),
-        ml_result=ml_result or _make_ml_result(),
-    )
+@pytest.mark.parametrize("verdict", list(Verdict))
+def test_reply_starts_with_the_verdict_and_gives_advice(verdict):
+    text = _text(verdict=verdict)
+    assert text.startswith(HEADLINES[verdict])
+    assert ADVICE[verdict] in text
 
 
-# ---------------------------------------------------------------------------
-# format_message_analysis
-# ---------------------------------------------------------------------------
-
-class TestFormatMessageAnalysis:
-    def test_no_urls_returns_none_sentinel(self):
-        analysis = MessageAnalysis(original_text="hello", extracted_urls=[], results=[])
-        result = format_message_analysis(analysis)
-        _log(
-            scenario="Message with no URL",
-            expected="[None]  (sentinel so the bot shows a friendly prompt)",
-            got=result,
-        )
-        assert result == [None]
-
-    def test_single_url_returns_one_message(self):
-        analysis = MessageAnalysis(
-            original_text="https://example.com",
-            extracted_urls=["https://example.com"],
-            results=[_make_analysis()],
-        )
-        messages = format_message_analysis(analysis)
-        _log(
-            scenario="Message with one URL",
-            expected="list of 1 message string containing 'example.com'",
-            got=f"{len(messages)} message(s), first 80 chars: {messages[0][:80]!r}",
-        )
-        assert len(messages) == 1
-        assert isinstance(messages[0], str)
-        assert "example.com" in messages[0]
-
-    def test_multiple_urls_return_one_message_each(self):
-        results = [
-            _make_analysis(_make_url_result(original_url="https://a.com", domain="a.com")),
-            _make_analysis(_make_url_result(original_url="https://b.com", domain="b.com")),
-        ]
-        analysis = MessageAnalysis(
-            original_text="https://a.com https://b.com",
-            extracted_urls=["https://a.com", "https://b.com"],
-            results=results,
-        )
-        messages = format_message_analysis(analysis)
-        _log(
-            scenario="Message with two URLs",
-            expected="2 messages, first contains 'a.com', second contains 'b.com'",
-            got=f"{len(messages)} message(s): {[m[:50] for m in messages]}",
-        )
-        assert len(messages) == 2
-        assert "a.com" in messages[0]
-        assert "b.com" in messages[1]
+def test_reasons_come_before_technical_details():
+    text = _text(verdict=Verdict.SUSPICIOUS, reasons=["סיבה אחת", "סיבה שנייה"])
+    assert text.index("• סיבה אחת") < text.index("• סיבה שנייה") < text.index("<blockquote expandable>")
 
 
-# ---------------------------------------------------------------------------
-# format_analysis_result — safe link
-# ---------------------------------------------------------------------------
-
-class TestFormatAnalysisResultSafe:
-    def setup_method(self):
-        self.result = _make_analysis()
-        self.text = format_analysis_result(self.result)
-
-    def test_contains_url(self):
-        expected = "https://example.com"
-        _log("Safe link — URL present", f"text contains {expected!r}", expected in self.text)
-        assert expected in self.text
-
-    def test_contains_domain(self):
-        expected = "example.com"
-        _log("Safe link — domain present", f"text contains {expected!r}", expected in self.text)
-        assert expected in self.text
-
-    def test_ssl_valid_shown(self):
-        _log("Safe link — SSL status", "text contains 'Valid'", "Valid" in self.text)
-        assert "Valid" in self.text
-
-    def test_domain_age_shown(self):
-        _log("Safe link — domain age", "text contains '365'", "365" in self.text)
-        assert "365" in self.text
-
-    def test_redirects_shown(self):
-        _log("Safe link — redirect count", "text contains '1'", "1" in self.text)
-        assert "1" in self.text
-
-    def test_no_warning_banner(self):
-        _log("Safe link — no warning", "text does NOT contain 'WARNING'", "WARNING" not in self.text)
-        assert "WARNING" not in self.text
-
-    def test_feeds_not_listed(self):
-        _log("Safe link — threat feeds", "text contains 'Not listed'", "Not listed" in self.text)
-        assert "Not listed" in self.text
-
-    def test_ml_guess_is_not_shown(self):
-        assert "legit" not in self.text
-        assert "ML" not in self.text
-
-    def test_recommendation_shown(self):
-        _log("Safe link — recommendation", "text contains 'Looks fine.'", "Looks fine." in self.text)
-        assert "Looks fine." in self.text
+def test_no_reasons_section_when_nothing_was_found():
+    assert "למה?" not in _text()
 
 
-# ---------------------------------------------------------------------------
-# format_analysis_result — threat feed hit
-# ---------------------------------------------------------------------------
-
-class TestFormatAnalysisResultThreatFeed:
-    def setup_method(self):
-        url_result = _make_url_result(feeds_hit=["OpenPhish"], verdict=Verdict.DANGEROUS)
-        self.result = _make_analysis(url_result=url_result)
-        self.text = format_analysis_result(self.result)
-
-    def test_warning_banner_present(self):
-        _log("Threat feed hit — banner", "text contains 'WARNING'", "WARNING" in self.text)
-        assert "WARNING" in self.text
-
-    def test_threat_feed_name_shown(self):
-        _log("Threat feed hit — feed name", "text contains 'OpenPhish'", "OpenPhish" in self.text)
-        assert "OpenPhish" in self.text
+def test_link_is_never_clickable():
+    text = _text(original_url="https://evil.com/a", verdict=Verdict.DANGEROUS)
+    assert "<code>evil.com/a</code>" in text
+    assert "http" not in text
 
 
-# ---------------------------------------------------------------------------
-# format_analysis_result — unknown / None values
-# ---------------------------------------------------------------------------
-
-class TestFormatAnalysisResultUnknownValues:
-    def setup_method(self):
-        url_result = _make_url_result(domain_age_days=None, ssl_valid=None, num_redirects=None)
-        self.result = _make_analysis(url_result=url_result)
-        self.text = format_analysis_result(self.result)
-
-    def test_unknown_shown_for_age(self):
-        count = self.text.count("Unknown")
-        _log("None values — domain age", "text contains 'Unknown' for age", f"{count} occurrence(s)")
-        assert "Unknown" in self.text
-
-    def test_unknown_shown_for_ssl(self):
-        _log("None values — SSL", "text contains 'Unknown' for SSL", "Unknown" in self.text)
-        assert "Unknown" in self.text
-
-    def test_unknown_shown_for_redirects(self):
-        _log("None values — redirects", "text contains 'Unknown' for redirects", "Unknown" in self.text)
-        assert "Unknown" in self.text
+def test_outside_text_is_escaped():
+    text = _text(original_url="https://evil.com/?a=<b>&c", reasons=["<i>x"], verdict=Verdict.SUSPICIOUS)
+    assert "evil.com/?a=&lt;b&gt;&amp;c" in text
+    assert "&lt;i&gt;x" in text
 
 
-# ---------------------------------------------------------------------------
-# format_analysis_result — SSL invalid
-# ---------------------------------------------------------------------------
-
-class TestFormatAnalysisResultSslInvalid:
-    def test_ssl_invalid_shown(self):
-        url_result = _make_url_result(ssl_valid=False)
-        text = format_analysis_result(_make_analysis(url_result=url_result))
-        _log("SSL invalid", "text contains 'Invalid'", "Invalid" in text)
-        assert "Invalid" in text
+def test_long_link_is_cut_without_breaking_html():
+    text = _text(original_url="https://evil.com/" + "&" * 5000)
+    assert len(text) < 1500
+    assert "…</code>" in text
+    assert not re.search(r"&(?!amp;|lt;|gt;|quot;|#x27;)", text)
 
 
-# ---------------------------------------------------------------------------
-# format_analysis_result — feeds that could not be checked
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("domain, shown", [
+    ("evil.com", True), ("www.example.com", False), ("example.com", False), ("", False),
+])
+def test_destination_is_shown_only_when_it_is_another_site(domain, shown):
+    assert ("מוביל אל" in _text(domain=domain)) is shown
+
+
+def test_missing_checks_are_named():
+    text = _text(domain_age_days=None, feeds_unavailable=["URLhaus"])
+    assert "מה לא הצלחתי לבדוק: גיל האתר, רשימת URLhaus." in text
+
 
 def test_unchecked_feeds_are_not_reported_as_clean():
-    url_result = _make_url_result(
-        feeds_unavailable=["OpenPhish", "URLhaus"], verdict=Verdict.INCOMPLETE
-    )
-    text = format_analysis_result(_make_analysis(url_result=url_result))
-    assert "not checked: OpenPhish, URLhaus" in text
-    assert "Not listed" not in text
-    assert "Could not fully check" in text
+    text = _text(feeds_unavailable=["OpenPhish", "URLhaus"], verdict=Verdict.INCOMPLETE)
+    assert "רשימות הונאה: לא נבדקו" in text
+
+
+def test_ml_guess_is_not_shown():
+    assert "legit" not in _text() and "0.95" not in _text()
+
+
+def test_one_reply_per_link():
+    assert format_message_analysis(MessageAnalysis("hi", [], [])) == []
+    two = MessageAnalysis("x", ["a", "b"], [_analysis(original_url="a.com"), _analysis(original_url="b.com")])
+    replies = format_message_analysis(two)
+    assert ["a.com" in replies[0], "b.com" in replies[1]] == [True, True]

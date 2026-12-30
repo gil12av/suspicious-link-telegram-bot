@@ -4,7 +4,7 @@ from unittest.mock import patch, MagicMock
 
 from core.formatters import format_message_analysis
 from core.pipeline import analyze_message, _classify_with_ml
-from core.schemas import MessageAnalysis, UrlResult, MlResult
+from core.schemas import MessageAnalysis, MlResult, Verdict
 
 
 class TestPipelineSmoke:
@@ -26,7 +26,6 @@ class TestPipelineSmoke:
         mock_url_result.ssl_valid = True
         mock_url_result.num_redirects = 1
         mock_url_result.feeds_hit = []
-        mock_url_result.recommendation = "✅ The link looking good according to existing tests."
 
         mock_analyze_url.return_value = mock_url_result
 
@@ -77,7 +76,7 @@ class TestPipelineSmoke:
 
         # Should have error result
         analysis_result = result.results[0]
-        assert "Error analyzing link" in analysis_result.url_result.recommendation
+        assert analysis_result.url_result.verdict is Verdict.INCOMPLETE
         assert analysis_result.ml_result.label == "unknown"
 
     @patch('core.pipeline.extract_urls')
@@ -89,7 +88,6 @@ class TestPipelineSmoke:
 
         mock_url_result = MagicMock()
         mock_url_result.original_url = "https://example.com"
-        mock_url_result.recommendation = "Some recommendation"
 
         mock_analyze_url.return_value = mock_url_result
         mock_ml_predict.side_effect = Exception("ML failed")
@@ -117,6 +115,6 @@ def test_message_content_is_not_logged(mock_analyze_url, mock_ml, caplog):
 @pytest.mark.parametrize("url", ["https://evil..com/login", "https://evil.com:99999/x"])
 def test_malformed_link_does_not_claim_the_lists_were_checked(url):
     message = format_message_analysis(analyze_message(url))[0]
-    assert "Could not fully check" in message
-    assert "Not listed" not in message
-    assert "not checked: OpenPhish, URLhaus" in message
+    assert "לא הצלחתי לבדוק את הקישור עד הסוף" in message
+    assert "רשימות הונאה: לא נבדקו" in message
+    assert "רשימת OpenPhish, רשימת URLhaus" in message

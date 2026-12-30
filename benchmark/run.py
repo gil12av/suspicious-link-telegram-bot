@@ -11,6 +11,7 @@ check, otherwise the bot would score 100% by looking up its own answers.
 import argparse
 import json
 import logging
+import re
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -82,7 +83,7 @@ def report_legit(links: dict[str, str], results: list[UrlResult]) -> None:
         print(f"  {category:32}", ", ".join(f"{v.value}: {n}" for v, n in counts.items()))
     for result in results:
         if result.verdict in WARNED:
-            reason = result.recommendation.splitlines()[0]
+            reason = result.reasons[0]
             print(f"  FALSE ALARM  {result.original_url}  {reason}")
         elif result.verdict is Verdict.INCOMPLETE:
             print(f"  NOT REACHED  {result.original_url}")
@@ -92,9 +93,9 @@ def report_legit(links: dict[str, str], results: list[UrlResult]) -> None:
 
 def report_phishing(results: list[UrlResult]) -> None:
     reasons = Counter(
-        line.split("(")[0].strip()
+        re.sub(r"\d+", "N", reason)
         for r in results if r.verdict in WARNED
-        for line in r.recommendation.splitlines() if line.startswith("•")
+        for reason in r.reasons
     )
     for reason, count in reasons.most_common():
         print(f"  {count:4}  {reason}")
