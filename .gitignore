@@ -17,3 +17,6 @@ feeds/
 # Other
 node_modules/
 .DS_Store
+
+# Contains live phishing links
+benchmark/results/

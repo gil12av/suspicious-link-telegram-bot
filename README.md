@@ -44,6 +44,7 @@ python -m pip install -r requirements.txt
 ### 2) Configure environment
 - Copy `.env.example` to `.env` and set `BOT_TOKEN`.
 - Optional: set `URLHAUS_AUTH_KEY` (free from https://auth.abuse.ch/). Without it, URLhaus is reported as not checked.
+- `VISIT_SITES=1` lets the bot open the links it is sent. Set it only on an isolated server. When it is off, most answers are incomplete.
 
 ### 3) Run the bot
 

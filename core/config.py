@@ -31,6 +31,7 @@ class Config:
     # פרמטרי ביצועים ובטיחות
     ttl_seconds: int  # זמן חיים של קבצי feed
     feed_max_age_seconds: int  # גיל מרבי לשימוש בעותק ישן כשההורדה נכשלת
+    visit_sites: bool  # האם מותר לפתוח את הקישורים שנשלחים. רק בשרת מבודד
     request_timeout: int  # timeout לבקשות HTTP
 
     @classmethod
@@ -44,6 +45,7 @@ class Config:
             urlhaus_auth_key=getenv("URLHAUS_AUTH_KEY", "").strip(),
             ttl_seconds=30 * 60,  # 30 minutes
             feed_max_age_seconds=24 * 60 * 60,  # 24 hours
+            visit_sites=getenv("VISIT_SITES", "").strip() == "1",
             request_timeout=10,  # 10 seconds
             model_path=Path(__file__).parent.parent / "ml" / "models" / "text_clf.joblib",
             data_path=Path(__file__).parent.parent / "data" / "messages.jsonl"

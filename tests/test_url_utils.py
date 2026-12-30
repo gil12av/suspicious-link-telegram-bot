@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
+from core.config import config
 from services.url_utils import (
     BlockedAddressError,
     PublicOnlySession,
@@ -224,6 +225,16 @@ class TestResolveUrl:
             {"intranet.example": "10.0.0.5"},
         )
         assert result.num_redirects is None
+
+    def test_nothing_is_opened_when_visits_are_off(self, monkeypatch):
+        monkeypatch.setattr(config, "visit_sites", False)
+        with patch("services.url_utils.socket.getaddrinfo") as lookup, \
+             patch("requests.adapters.HTTPAdapter.send") as send:
+            result = resolve_url("https://evil.com/")
+        assert result.num_redirects is None
+        assert result.hops == ["https://evil.com/"]
+        lookup.assert_not_called()
+        send.assert_not_called()
 
     def test_internal_address_is_never_requested(self):
         with pytest.raises(BlockedAddressError):
