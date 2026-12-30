@@ -16,6 +16,11 @@ REQUIRED_FEED = "OpenPhish"
 
 def _warning_signs(result: UrlResult) -> List[str]:
     signs = []
+    if result.feeds_similar:
+        signs.append(
+            "The same page, with different parameters, is a known threat "
+            f"({', '.join(result.feeds_similar)})"
+        )
     # גם אם הכתובת מפנה בהמשך לדומיין רגיל
     if is_ip_host(result.domain) or is_ip_host(get_host(result.normalized_url)):
         signs.append("The link uses a raw IP address instead of a site name")

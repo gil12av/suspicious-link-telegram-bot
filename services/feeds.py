@@ -36,6 +36,7 @@ class FeedUnavailable(Exception):
 @dataclass
 class FeedCheck:
     hits: List[str] = field(default_factory=list)
+    similar: List[str] = field(default_factory=list)
     unavailable: List[str] = field(default_factory=list)
 
 
@@ -73,6 +74,18 @@ def is_listed(url: str, index: FeedIndex) -> bool:
         elif path == listed_path or path.startswith(f"{listed_path}/"):
             return True
     return False
+
+
+def is_similar(url: str, index: FeedIndex) -> bool:
+    """
+    אותו דף כמו ברשימה, עם פרמטרים אחרים. זה חשד ולא ודאות: לרוב זה אותו דף
+    פישינג עם מזהה אחר, אבל זה יכול להיות גם שירות הפניות משותף.
+    """
+    try:
+        host, path, _ = _url_key(url)
+    except ValueError:
+        return False
+    return any(path == listed_path for listed_path, _ in index.get(host, []))
 
 
 def parse_openphish(content: bytes) -> List[str]:
@@ -176,6 +189,10 @@ FEEDS = [
 ]
 
 
+def feed_names() -> List[str]:
+    return [feed.name for feed in FEEDS]
+
+
 def check_feeds(urls: Iterable[str]) -> FeedCheck:
     """בודק את כל הכתובות (המקור וכל הפניה) מול כל הרשימות"""
     urls = list(urls)
@@ -190,4 +207,6 @@ def check_feeds(urls: Iterable[str]) -> FeedCheck:
             continue
         if any(is_listed(url, index) for url in urls):
             result.hits.append(feed.name)
+        elif any(is_similar(url, index) for url in urls):
+            result.similar.append(feed.name)
     return result

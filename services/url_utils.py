@@ -173,8 +173,10 @@ class PublicOnlySession(requests.Session):
         super().__init__()
         self.headers["User-Agent"] = USER_AGENT
         self.trust_env = False
+        self.visited: List[str] = []  # כל כתובת שניסינו, גם אם לא ענתה
 
     def send(self, request, **kwargs):
+        self.visited.append(request.url)
         host = urlsplit(request.url).hostname or ""
         try:
             infos = socket.getaddrinfo(host, None)
@@ -197,10 +199,14 @@ class Resolution:
 def resolve_url(url: str, timeout: Optional[float] = None, max_redirects: int = 10) -> Resolution:
     """עוקב אחרי הפניות. לא זורק חריגות: בכשל num_redirects הוא None."""
     timeout = timeout or config.request_timeout
-    hops = [url]
     head_answered = False
     with PublicOnlySession() as session:
         session.max_redirects = max_redirects
+
+        def result(num_redirects):
+            hops = list(dict.fromkeys(session.visited)) or [url]
+            return Resolution(hops[-1], num_redirects, hops)
+
         # HEAD זול יותר, אבל יש אתרים שחוסמים אותו או לא מפנים בו
         for method in ("HEAD", "GET"):
             try:
@@ -208,22 +214,18 @@ def resolve_url(url: str, timeout: Optional[float] = None, max_redirects: int = 
                     method, url, allow_redirects=True, timeout=timeout, stream=True
                 )
                 response.close()
-            except requests.TooManyRedirects as exc:
-                history = exc.response.history if exc.response is not None else []
-                hops += [r.url for r in history]
-                return Resolution(hops[-1], max_redirects, list(dict.fromkeys(hops)))
-            except (requests.RequestException, ValueError) as exc:
-                # גם אם התחנה האחרונה לא ענתה, חשוב לדעת לאן הקישור הפנה
-                request = getattr(exc, "request", None)
-                if request is not None and request.url:
-                    hops.append(request.url)
+            except requests.TooManyRedirects:
+                return result(max_redirects)
+            except (requests.RequestException, ValueError):
                 continue
             if method == "HEAD" and (response.status_code >= 400 or not response.history):
                 head_answered = response.status_code < 400
                 continue
-            hops += [r.url for r in response.history] + [response.url]
-            return Resolution(response.url, len(response.history), list(dict.fromkeys(hops)))
-    if head_answered:  # האתר ענה בלי להפנות, ורק בקשת ה-GET נכשלה
-        return Resolution(url, 0, [url])
-    hops = list(dict.fromkeys(hops))
-    return Resolution(hops[-1], None, hops)
+            resolution = result(len(response.history))
+            resolution.final_url = response.url
+            return resolution
+
+        # האתר ענה בלי להפנות, ורק בקשת ה-GET אליו נכשלה
+        if head_answered and len(set(session.visited)) == 1:
+            return result(0)
+        return result(None)

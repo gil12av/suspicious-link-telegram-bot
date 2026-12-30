@@ -88,6 +88,7 @@ def analyze_url(url: str) -> UrlResult:
         feeds_hit=feeds.hits,
         recommendation="",
         feeds_unavailable=feeds.unavailable,
+        feeds_similar=feeds.similar,
     )
     result.verdict, result.recommendation = decide(result)
     return result

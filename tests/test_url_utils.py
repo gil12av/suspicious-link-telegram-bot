@@ -194,6 +194,29 @@ class TestResolveUrl:
         assert result.num_redirects is None
         assert result.final_url == "https://evil.com/"
 
+    def test_middle_hop_is_kept_when_the_chain_breaks(self):
+        result = self._resolve("https://s.co/a", {
+            "https://s.co/a": (302, "https://evil.com/login"),
+            "https://evil.com/login": (302, "https://dead.com/"),
+            "https://dead.com/": requests.ConnectionError(),
+        })
+        assert result.num_redirects is None
+        assert result.hops == ["https://s.co/a", "https://evil.com/login", "https://dead.com/"]
+
+    def test_get_that_redirects_to_a_dead_site_is_not_reported_as_reached(self):
+        def send(adapter, request, **kwargs):
+            if request.url == "https://dead.com/":
+                raise requests.ConnectionError(request=request)
+            if request.method == "HEAD":
+                return _response(request.url)
+            return _response(request.url, 302, "https://dead.com/")
+
+        with patch("services.url_utils.socket.getaddrinfo", _lookup({})), \
+             patch("requests.adapters.HTTPAdapter.send", send):
+            result = resolve_url("https://s.co/a")
+        assert result.num_redirects is None
+        assert result.hops == ["https://s.co/a", "https://dead.com/"]
+
     def test_redirect_to_internal_address_is_blocked(self):
         result = self._resolve(
             "https://s.co/a",

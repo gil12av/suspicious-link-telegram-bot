@@ -2,6 +2,7 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
+from core.formatters import format_message_analysis
 from core.pipeline import analyze_message, _classify_with_ml
 from core.schemas import MessageAnalysis, UrlResult, MlResult
 
@@ -111,3 +112,11 @@ def test_message_content_is_not_logged(mock_analyze_url, mock_ml, caplog):
     assert "Link analysis failed" in caplog.text
     assert "secret-path" not in caplog.text
     assert "private words" not in caplog.text
+
+
+@pytest.mark.parametrize("url", ["https://evil..com/login", "https://evil.com:99999/x"])
+def test_malformed_link_does_not_claim_the_lists_were_checked(url):
+    message = format_message_analysis(analyze_message(url))[0]
+    assert "Could not fully check" in message
+    assert "Not listed" not in message
+    assert "not checked: OpenPhish, URLhaus" in message

@@ -48,6 +48,7 @@ def _result(**overrides):
     ({"domain": "185.22.1.9"}, Verdict.SUSPICIOUS),
     ({"normalized_url": "http://185.22.1.9/a"}, Verdict.SUSPICIOUS),
     ({"normalized_url": "https://paypal.com@evil.com"}, Verdict.SUSPICIOUS),
+    ({"feeds_similar": ["OpenPhish"]}, Verdict.SUSPICIOUS),
     ({"num_redirects": None}, Verdict.INCOMPLETE),
     ({"feeds_unavailable": ["OpenPhish"]}, Verdict.INCOMPLETE),
     ({"feeds_unavailable": ["URLhaus"]}, Verdict.NO_FINDINGS),
@@ -64,7 +65,7 @@ def test_missing_checks_are_named():
 def test_analyze_url_checks_the_original_and_the_final_link():
     hops = ["https://s.co/a", "https://evil.com:8443/x"]
     with patch("services.link_checker.resolve_url", return_value=Resolution(hops[1], 1, hops)), \
-         patch("services.link_checker.check_feeds", return_value=FeedCheck(["OpenPhish"], ["URLhaus"])) as check, \
+         patch("services.link_checker.check_feeds", return_value=FeedCheck(hits=["OpenPhish"], unavailable=["URLhaus"])) as check, \
          patch("services.link_checker.get_domain_age_days", return_value=365), \
          patch("services.link_checker.check_ssl_valid", return_value=True) as ssl:
         result = analyze_url("s.co/a")

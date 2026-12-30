@@ -12,6 +12,7 @@ from typing import Iterable
 
 from core.schemas import MessageAnalysis, AnalysisResult, MlResult, UrlResult
 from services.url_utils import extract_urls, unique_urls
+from services.feeds import feed_names
 from services.link_checker import analyze_url
 from ml.ml_infer import ml_predict
 
@@ -73,7 +74,8 @@ def analyze_message(message_text: str, linked_urls: Iterable[str] = ()) -> Messa
                     ssl_valid=None,
                     num_redirects=None,
                     feeds_hit=[],
-                    recommendation="Error analyzing link, please try again later."
+                    recommendation="Error analyzing link, please try again later.",
+                    feeds_unavailable=feed_names()
                 ),
                 ml_result=MlResult(
                     label="unknown",

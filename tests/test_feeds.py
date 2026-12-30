@@ -33,6 +33,20 @@ def test_is_listed(url, entry, expected):
     assert is_listed(url, build_index([entry])) is expected
 
 
+@pytest.mark.parametrize("url, similar", [
+    ("https://host.com/view?id=2", True),
+    ("https://host.com/view", True),
+    ("https://host.com/other?id=1", False),
+])
+def test_same_page_with_other_parameters_is_similar_not_listed(url, similar, monkeypatch):
+    feed = MagicMock(**{"index.return_value": build_index(["https://host.com/view?id=1"])})
+    feed.name = "OpenPhish"
+    monkeypatch.setattr(feeds, "FEEDS", [feed])
+    result = check_feeds([url])
+    assert result.hits == []
+    assert result.similar == (["OpenPhish"] if similar else [])
+
+
 URLHAUS_CSV = (
     b'# comment\r\n'
     b'"1","2026-12-30","http://bad.com/a.exe","online","","malware","","https://urlhaus.abuse.ch/url/1/","x"\r\n'

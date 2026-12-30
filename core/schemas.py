@@ -31,6 +31,7 @@ class UrlResult:
     feeds_hit: List[str]  # רשימת מקורות שהתאימו (OpenPhish, URLhaus)
     recommendation: str  # הסבר המסקנה למשתמש
     feeds_unavailable: List[str] = field(default_factory=list)  # רשימות שלא נבדקו
+    feeds_similar: List[str] = field(default_factory=list)  # אותו דף עם פרמטרים אחרים
     verdict: Verdict = Verdict.INCOMPLETE
 
 
