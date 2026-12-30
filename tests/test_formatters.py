@@ -1,7 +1,7 @@
 """Tests for core/formatters.py — message formatting logic."""
 import pytest
 from core.formatters import format_analysis_result, format_message_analysis
-from core.schemas import AnalysisResult, MessageAnalysis, MlResult, UrlResult
+from core.schemas import AnalysisResult, MessageAnalysis, MlResult, UrlResult, Verdict
 
 
 # ---------------------------------------------------------------------------
@@ -26,6 +26,7 @@ def _make_url_result(**overrides) -> UrlResult:
         num_redirects=1,
         feeds_hit=[],
         recommendation="Looks fine.",
+        verdict=Verdict.NO_FINDINGS,
     )
     return UrlResult(**{**defaults, **overrides})
 
@@ -133,9 +134,9 @@ class TestFormatAnalysisResultSafe:
         _log("Safe link — threat feeds", "text contains 'Not listed'", "Not listed" in self.text)
         assert "Not listed" in self.text
 
-    def test_ml_label_shown(self):
-        _log("Safe link — ML label", "text contains 'legit'", "legit" in self.text)
-        assert "legit" in self.text
+    def test_ml_guess_is_not_shown(self):
+        assert "legit" not in self.text
+        assert "ML" not in self.text
 
     def test_recommendation_shown(self):
         _log("Safe link — recommendation", "text contains 'Looks fine.'", "Looks fine." in self.text)
@@ -148,7 +149,7 @@ class TestFormatAnalysisResultSafe:
 
 class TestFormatAnalysisResultThreatFeed:
     def setup_method(self):
-        url_result = _make_url_result(feeds_hit=["OpenPhish"])
+        url_result = _make_url_result(feeds_hit=["OpenPhish"], verdict=Verdict.DANGEROUS)
         self.result = _make_analysis(url_result=url_result)
         self.text = format_analysis_result(self.result)
 
@@ -159,35 +160,6 @@ class TestFormatAnalysisResultThreatFeed:
     def test_threat_feed_name_shown(self):
         _log("Threat feed hit — feed name", "text contains 'OpenPhish'", "OpenPhish" in self.text)
         assert "OpenPhish" in self.text
-
-    def test_unsafe_label_shown(self):
-        _log("Threat feed hit — UNSAFE label", "text contains 'UNSAFE'", "UNSAFE" in self.text)
-        assert "UNSAFE" in self.text
-
-
-# ---------------------------------------------------------------------------
-# format_analysis_result — ML contradiction (feed hit + ML says legit)
-# ---------------------------------------------------------------------------
-
-class TestFormatAnalysisResultMlContradiction:
-    def setup_method(self):
-        url_result = _make_url_result(feeds_hit=["URLhaus"])
-        ml_result = _make_ml_result(label="legit", confidence=0.80)
-        self.result = _make_analysis(url_result=url_result, ml_result=ml_result)
-        self.text = format_analysis_result(self.result)
-
-    def test_contradiction_note_present(self):
-        has_note = "contradict" in self.text.lower()
-        _log(
-            "ML contradiction — note shown",
-            "text contains 'contradict' (feed says unsafe, ML says legit)",
-            has_note,
-        )
-        assert has_note
-
-    def test_still_shows_warning_banner(self):
-        _log("ML contradiction — warning still shown", "text contains 'WARNING'", "WARNING" in self.text)
-        assert "WARNING" in self.text
 
 
 # ---------------------------------------------------------------------------
@@ -227,18 +199,14 @@ class TestFormatAnalysisResultSslInvalid:
 
 
 # ---------------------------------------------------------------------------
-# format_analysis_result — ML confidence display
+# format_analysis_result — feeds that could not be checked
 # ---------------------------------------------------------------------------
 
-class TestFormatAnalysisResultMlConfidence:
-    def test_confidence_rounded_shown(self):
-        ml_result = _make_ml_result(label="phishing", confidence=0.88)
-        text = format_analysis_result(_make_analysis(ml_result=ml_result))
-        _log("ML confidence — value shown", "text contains '0.88'", "0.88" in text)
-        assert "0.88" in text
-
-    def test_no_confidence_when_none(self):
-        ml_result = _make_ml_result(label="unknown", confidence=None)
-        text = format_analysis_result(_make_analysis(ml_result=ml_result))
-        _log("ML confidence — None", "no crash, text contains label 'unknown'", "unknown" in text)
-        assert "unknown" in text
+def test_unchecked_feeds_are_not_reported_as_clean():
+    url_result = _make_url_result(
+        feeds_unavailable=["OpenPhish", "URLhaus"], verdict=Verdict.INCOMPLETE
+    )
+    text = format_analysis_result(_make_analysis(url_result=url_result))
+    assert "not checked: OpenPhish, URLhaus" in text
+    assert "Not listed" not in text
+    assert "Could not fully check" in text

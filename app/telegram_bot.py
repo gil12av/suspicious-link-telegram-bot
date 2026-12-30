@@ -7,7 +7,7 @@
 # =============================================================================
 
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import MessageEntity, Update, InlineKeyboardButton, InlineKeyboardMarkup
 
 import logging
 
@@ -20,6 +20,9 @@ logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
     level=logging.INFO
 )
+# httpx רושם ב-INFO את כתובת הבקשה המלאה, והיא כוללת את הטוקן של הבוט
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 ACTION_CHECK_ANOTHER = "check_another"
@@ -51,7 +54,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     welcome_text = (
         "Hi, I'm ClickSafe.\n\n"
         "Send me any link and I'll check it for phishing signals like threat-feed matches, "
-        "SSL status, redirects, domain age, and an ML estimate.\n\n"
+        "SSL status, redirects and domain age.\n\n"
         "You can paste a full URL like `https://example.com` whenever you're ready."
     )
     await update.message.reply_text(
@@ -61,13 +64,19 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+def _linked_urls(message) -> list[str]:
+    """קישורים שטלגרם זיהתה, כולל קישור שמסתתר מאחורי טקסט אחר"""
+    entities = message.parse_entities([MessageEntity.URL, MessageEntity.TEXT_LINK])
+    return [entity.url or text for entity, text in entities.items()]
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """טיפול בהודעות טקסט עם קישורים"""
     text = update.message.text.strip()
 
     try:
         # הרצת צינור העיבוד
-        analysis = analyze_message(text)
+        analysis = analyze_message(text, _linked_urls(update.message))
 
         # עיצוב התוצאות להודעות טלגרם
         messages = format_message_analysis(analysis)
@@ -111,9 +120,9 @@ async def handle_action(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "1. Threat intelligence feeds\n"
             "2. SSL availability\n"
             "3. Redirect behavior\n"
-            "4. Domain age when available\n"
-            "5. A machine-learning estimate\n\n"
-            "Then I return a simple summary to help you decide whether the link looks safe.",
+            "4. Domain age when available\n\n"
+            "Then I give one answer with the reasons, and tell you what I could not check. "
+            "No check can guarantee that a site is safe.",
             reply_markup=_main_menu_keyboard()
         )
         return

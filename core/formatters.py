@@ -6,76 +6,47 @@
 # - שמירה על פורמט ההודעות הקיים
 # =============================================================================
 
-from core.schemas import MessageAnalysis, AnalysisResult
+from core.schemas import AnalysisResult, MessageAnalysis, Verdict
+
+HEADLINES = {
+    Verdict.DANGEROUS: "🚨 WARNING: dangerous link",
+    Verdict.SUSPICIOUS: "⚠️ Suspicious link",
+    Verdict.NO_FINDINGS: "🔎 No warning signs found",
+    Verdict.INCOMPLETE: "❔ Could not fully check this link",
+}
 
 
-def fmt(value, suffix=""):
-    """פונקציית עזר לעיצוב ערכים - מחליפה None ב-Unknown"""
-    return "Unknown" if value is None else f"{value}{suffix}"
+def _feeds_line(hits: list[str], unavailable: list[str]) -> str:
+    parts = []
+    if hits:
+        parts.append(f"found in {', '.join(hits)}")
+    elif len(unavailable) < 2:
+        parts.append("Not listed")
+    if unavailable:
+        parts.append(f"not checked: {', '.join(unavailable)}")
+    return f"🧰 Threat lists: {'; '.join(parts)}"
 
 
 def format_analysis_result(result: AnalysisResult) -> str:
     """
-    מעצב תוצאת ניתוח קישור להודעה בטלגרם
-
-    Args:
-        result: AnalysisResult עם url_result ו-ml_result
-
-    Returns:
-        מחרוזת מעוצבת לשליחה בטלגרם
+    מעצב תוצאת ניתוח קישור להודעה בטלגרם: קודם המסקנה, אחר כך הפרטים.
+    תוצאת ה-ML לא מוצגת עד שיימדד שהיא אמינה.
     """
-    url_result = result.url_result
+    url = result.url_result
+    ssl = {True: "Valid", False: "Invalid", None: "Unknown"}[url.ssl_valid]
+    age = "Unknown" if url.domain_age_days is None else f"{url.domain_age_days} days"
+    redirects = "Unknown" if url.num_redirects is None else url.num_redirects
 
-    # המרת ערכים לעיצוב
-    ssl_str = "Valid ✅" if url_result.ssl_valid is True else ("Invalid ❌" if url_result.ssl_valid is False else "Unknown")
-    age_str = "Unknown" if url_result.domain_age_days is None else f'{url_result.domain_age_days} Days'
-    redirects_str = "Unknown" if url_result.num_redirects is None else str(url_result.num_redirects)
-
-    # עיצוב מקורות האיומים
-    feeds = url_result.feeds_hit or []
-    if feeds:
-        feeds_line = f"🚨 UNSAFE - Found in threat databases: {', '.join(feeds)}"
-    else:
-        feeds_line = "🧰 Feeds: Not listed"
-
-    # עיצוב תוצאת ML
-    ml_result = result.ml_result
-    label = ml_result.label
-    conf = ml_result.confidence
-    
-    # אם נמצא במסדי איומים אבל ML אומר legit - נציין את הסתירה
-    if feeds and label == "legit":
-        ml_line = f"🧪 ML: {label}" + (f" ({conf:.2f})" if conf is not None else "") + " ⚠️ (Note: ML classification contradicts threat feed data)"
-    else:
-        ml_line = f"🧪 ML: {label}" + (f" ({conf:.2f})" if conf is not None else "")
-
-    # הרכבת ההודעה הסופית
-    # אם נמצא במסדי איומים - נציג אזהרה בולטת בתחילה
-    if feeds:
-        message = (
-            f"🚨 ⚠️ WARNING: UNSAFE LINK DETECTED ⚠️ 🚨\n\n"
-            f"🔗 Link: {url_result.original_url}\n"
-            f"🌐 Domain: {url_result.domain}\n"
-            f"{feeds_line}\n\n"
-            f"📅 Domain age: {age_str}\n"
-            f"🔒 SSL: {ssl_str}\n"
-            f"↪️  Number of Redirect: {redirects_str}\n\n"
-            f"{ml_line}\n\n"
-            f"🧠 {url_result.recommendation}"
-        )
-    else:
-        message = (
-            f"🔗 Link: {url_result.original_url}\n"
-            f"🌐 Domain: {url_result.domain}\n"
-            f"📅 Domain age: {age_str}\n"
-            f"🔒 SSL: {ssl_str}\n"
-            f"↪️  Number of Redirect: {redirects_str}\n\n"
-            f"{feeds_line}\n\n"
-            f"{ml_line}\n\n"
-            f"🧠 {url_result.recommendation}"
-        )
-
-    return message
+    return (
+        f"{HEADLINES[url.verdict]}\n\n"
+        f"🔗 Link: {url.original_url}\n"
+        f"🌐 Leads to: {url.domain}\n\n"
+        f"{url.recommendation}\n\n"
+        f"{_feeds_line(url.feeds_hit, url.feeds_unavailable)}\n"
+        f"📅 Domain age: {age}\n"
+        f"🔒 SSL: {ssl}\n"
+        f"↪️ Redirects: {redirects}"
+    )
 
 
 def format_message_analysis(analysis: MessageAnalysis) -> list[str]:

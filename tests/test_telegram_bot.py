@@ -3,6 +3,9 @@
 Each test mocks Update/Context so no real Telegram connection is needed.
 Every test prints a log of: scenario, expected, got, status.
 """
+import logging
+
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,7 +17,7 @@ from app.telegram_bot import (
     ACTION_HOW_IT_WORKS,
     ACTION_SAFETY_TIPS,
 )
-from telegram import InlineKeyboardMarkup
+from telegram import InlineKeyboardMarkup, MessageEntity
 
 
 # ---------------------------------------------------------------------------
@@ -32,6 +35,7 @@ def _make_update(text: str = "") -> MagicMock:
     update = MagicMock()
     update.message = MagicMock()
     update.message.text = text
+    update.message.parse_entities.return_value = {}
     update.message.reply_text = AsyncMock()
     return update
 
@@ -318,3 +322,21 @@ class TestHandleAction:
                 got=f"called {update.callback_query.answer.call_count} time(s)",
             )
             assert called
+
+
+@pytest.mark.asyncio
+@patch("app.telegram_bot.format_message_analysis", return_value=["ok"])
+@patch("app.telegram_bot.analyze_message")
+async def test_link_hidden_behind_text_is_checked(mock_analyze, mock_format):
+    update = _make_update("bank.co.il")
+    hidden = MessageEntity(MessageEntity.TEXT_LINK, 0, 10, url="https://evil.com/login")
+    update.message.parse_entities.return_value = {hidden: "bank.co.il"}
+    await handle_message(update, _make_context())
+    mock_analyze.assert_called_once_with("bank.co.il", ["https://evil.com/login"])
+
+
+def test_bot_token_is_not_logged(caplog):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200))
+    with caplog.at_level(logging.INFO), httpx.Client(transport=transport) as client:
+        client.post("https://api.telegram.org/botFAKETOKEN/getUpdates")
+    assert "FAKETOKEN" not in caplog.text

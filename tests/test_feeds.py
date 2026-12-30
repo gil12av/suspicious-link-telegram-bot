@@ -1,110 +1,131 @@
-"""Tests for feed services"""
-import pytest
-import tempfile
+"""Tests for the threat feeds."""
+import io
+import logging
 import os
-from pathlib import Path
-from unittest.mock import patch, mock_open
+import time
+import zipfile
+from unittest.mock import MagicMock, patch
 
-from services.feeds import check_in_openphish, check_in_urlhaus, check_local_feeds
+import pytest
+import requests
 
+from services import feeds
+from services.feeds import Feed, FeedUnavailable, build_index, check_feeds, is_listed
 
-class TestCheckInOpenphish:
-    """Test OpenPhish feed checking"""
-
-    @patch('services.feeds.refresh_openphish')
-    def test_check_in_openphish_found(self, mock_refresh):
-        """Test when URL is found in OpenPhish feed"""
-        mock_refresh.return_value = "/fake/path"
-        mock_file_content = "https://malicious.com\nhttps://example.com\n"
-
-        with patch('builtins.open', mock_open(read_data=mock_file_content)):
-            result = check_in_openphish("https://example.com")
-            assert result is True
-
-    @patch('services.feeds.refresh_openphish')
-    def test_check_in_openphish_not_found(self, mock_refresh):
-        """Test when URL is not found in OpenPhish feed"""
-        mock_refresh.return_value = "/fake/path"
-        mock_file_content = "https://malicious.com\nhttps://other.com\n"
-
-        with patch('builtins.open', mock_open(read_data=mock_file_content)):
-            result = check_in_openphish("https://example.com")
-            assert result is False
-
-    @patch('services.feeds.refresh_openphish')
-    def test_check_in_openphish_partial_match(self, mock_refresh):
-        """Test partial URL matching (common in phishing feeds)"""
-        mock_refresh.return_value = "/fake/path"
-        mock_file_content = "https://example.com/login\n"
-
-        with patch('builtins.open', mock_open(read_data=mock_file_content)):
-            result = check_in_openphish("https://example.com/login?user=test")
-            assert result is True
+LISTED = "https://evil.com/login"
 
 
-class TestCheckInUrlhaus:
-    """Test URLhaus feed checking"""
-
-    @patch('services.feeds.refresh_urlhaus')
-    def test_check_in_urlhaus_found(self, mock_refresh):
-        """Test when URL is found in URLhaus feed"""
-        mock_refresh.return_value = "/fake/path"
-        mock_file_content = 'id,date,url,status\n1,2024-01-01,https://malicious.com,online\n2,2024-01-01,https://example.com,online\n'
-
-        with patch('builtins.open', mock_open(read_data=mock_file_content)):
-            result = check_in_urlhaus("https://example.com")
-            assert result is True
-
-    @patch('services.feeds.refresh_urlhaus')
-    def test_check_in_urlhaus_not_found(self, mock_refresh):
-        """Test when URL is not found in URLhaus feed"""
-        mock_refresh.return_value = "/fake/path"
-        mock_file_content = 'id,date,url,status\n1,2024-01-01,https://malicious.com,online\n'
-
-        with patch('builtins.open', mock_open(read_data=mock_file_content)):
-            result = check_in_urlhaus("https://example.com")
-            assert result is False
+@pytest.mark.parametrize("url, entry, expected", [
+    ("https://evil.com/login", LISTED, True),
+    ("http://evil.com/login", LISTED, True),
+    ("https://www.evil.com/login/", LISTED, True),
+    ("https://evil.com/login?user=1", LISTED, True),
+    ("https://evil.com/login/step2", LISTED, True),
+    ("https://evil.com/anything", "https://evil.com/", True),
+    ("https://evil.com/login2", LISTED, False),
+    ("https://evil.com/", LISTED, False),
+    ("https://evil.com.other-site.net/", "https://evil.com", False),
+    ("https://evil.com:8080/login", LISTED, False),
+    ("https://host.com/view?id=2", "https://host.com/view?id=1", False),
+    ("https://host.com/view?id=1", "https://host.com/view?id=1", True),
+])
+def test_is_listed(url, entry, expected):
+    assert is_listed(url, build_index([entry])) is expected
 
 
-class TestCheckLocalFeeds:
-    """Test combined feed checking"""
+@pytest.mark.parametrize("url, similar", [
+    ("https://host.com/view?id=2", True),
+    ("https://host.com/view", True),
+    ("https://host.com/other?id=1", False),
+])
+def test_same_page_with_other_parameters_is_similar_not_listed(url, similar, monkeypatch):
+    feed = MagicMock(**{"index.return_value": build_index(["https://host.com/view?id=1"])})
+    feed.name = "OpenPhish"
+    monkeypatch.setattr(feeds, "FEEDS", [feed])
+    result = check_feeds([url])
+    assert result.hits == []
+    assert result.similar == (["OpenPhish"] if similar else [])
 
-    @patch('services.feeds.check_in_openphish')
-    @patch('services.feeds.check_in_urlhaus')
-    def test_both_feeds_hit(self, mock_urlhaus, mock_openphish):
-        """Test when URL is found in both feeds"""
-        mock_openphish.return_value = True
-        mock_urlhaus.return_value = True
 
-        result = check_local_feeds("https://malicious.com")
-        assert result == ["OpenPhish", "URLhaus"]
+URLHAUS_CSV = (
+    b'# comment\r\n'
+    b'"1","2026-12-30","http://bad.com/a.exe","online","","malware","","https://urlhaus.abuse.ch/url/1/","x"\r\n'
+)
 
-    @patch('services.feeds.check_in_openphish')
-    @patch('services.feeds.check_in_urlhaus')
-    def test_single_feed_hit(self, mock_urlhaus, mock_openphish):
-        """Test when URL is found in one feed"""
-        mock_openphish.return_value = True
-        mock_urlhaus.return_value = False
 
-        result = check_local_feeds("https://malicious.com")
-        assert result == ["OpenPhish"]
+def test_urlhaus_reads_plain_and_zipped_csv_without_reference_links():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("csv.txt", URLHAUS_CSV)
+    assert feeds.parse_urlhaus(URLHAUS_CSV) == ["http://bad.com/a.exe"]
+    assert feeds.parse_urlhaus(buffer.getvalue()) == ["http://bad.com/a.exe"]
 
-    @patch('services.feeds.check_in_openphish')
-    @patch('services.feeds.check_in_urlhaus')
-    def test_no_feed_hit(self, mock_urlhaus, mock_openphish):
-        """Test when URL is not found in any feed"""
-        mock_openphish.return_value = False
-        mock_urlhaus.return_value = False
 
-        result = check_local_feeds("https://safe.com")
-        assert result == []
+@pytest.fixture
+def feed(tmp_path, monkeypatch):
+    monkeypatch.setattr(feeds.config, "feeds_dir", tmp_path)
+    return Feed("Test", "test.txt", lambda: "https://feed.example/SECRETKEY/list", feeds.parse_openphish)
 
-    @patch('services.feeds.check_in_openphish')
-    @patch('services.feeds.check_in_urlhaus')
-    def test_openphish_exception_handled(self, mock_urlhaus, mock_openphish):
-        """Test that OpenPhish exceptions are handled gracefully"""
-        mock_openphish.side_effect = Exception("Network error")
-        mock_urlhaus.return_value = True
 
-        result = check_local_feeds("https://example.com")
-        assert result == ["URLhaus"]
+def _reply(content=b"", status=200):
+    return MagicMock(status_code=status, content=content)
+
+
+def _save(feed, age_seconds):
+    feed.path.write_bytes(LISTED.encode())
+    then = time.time() - age_seconds
+    os.utime(feed.path, (then, then))
+
+
+def test_downloads_once_and_reuses_the_copy(feed):
+    with patch("services.feeds.requests.get", return_value=_reply(LISTED.encode())) as get:
+        assert is_listed(LISTED, feed.index())
+        assert is_listed(LISTED, feed.index())
+    assert get.call_count == 1
+
+
+@pytest.mark.parametrize("reply", [_reply(status=410), _reply(b"<html>moved</html>")])
+def test_bad_reply_is_unavailable_and_not_saved(feed, reply):
+    with patch("services.feeds.requests.get", return_value=reply):
+        with pytest.raises(FeedUnavailable):
+            feed.index()
+    assert not feed.path.exists()
+
+
+def test_failed_download_uses_a_copy_from_the_last_day(feed):
+    _save(feed, 2 * 60 * 60)
+    with patch("services.feeds.requests.get", side_effect=requests.ConnectionError()):
+        assert is_listed(LISTED, feed.index())
+
+
+def test_failed_download_rejects_an_old_copy_and_waits_before_retrying(feed):
+    _save(feed, 3 * 24 * 60 * 60)
+    with patch("services.feeds.requests.get", side_effect=requests.ConnectionError()) as get:
+        for _ in range(2):
+            with pytest.raises(FeedUnavailable):
+                feed.index()
+    assert get.call_count == 1
+
+
+def test_auth_key_never_reaches_the_log(feed, monkeypatch, caplog):
+    monkeypatch.setattr(feeds, "FEEDS", [feed])
+    error = requests.ConnectionError("https://feed.example/SECRETKEY/list")
+    with caplog.at_level(logging.DEBUG), patch("services.feeds.requests.get", side_effect=error):
+        assert check_feeds([LISTED]).unavailable == ["Test"]
+    assert "Test unavailable" in caplog.text
+    assert "SECRETKEY" not in caplog.text
+
+
+def test_urlhaus_without_a_key_is_unavailable(monkeypatch):
+    monkeypatch.setattr(feeds.config, "urlhaus_auth_key", "")
+    with pytest.raises(FeedUnavailable):
+        feeds._urlhaus_url()
+
+
+def test_every_hop_is_checked(monkeypatch):
+    monkeypatch.setattr(feeds, "FEEDS", [
+        MagicMock(**{"index.return_value": build_index([LISTED])}),
+    ])
+    feeds.FEEDS[0].name = "OpenPhish"
+    assert check_feeds([LISTED, "https://harmless.com"]).hits == ["OpenPhish"]
+    assert check_feeds(["https://harmless.com"]).hits == []
