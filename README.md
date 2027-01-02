@@ -7,7 +7,7 @@ Telegram bot (ClickSafe) that analyzes messages and URLs to detect phishing / su
 ## Features
 - Automatic link extraction
 - OpenPhish & URLhaus integration
-- One verdict per link: dangerous, suspicious, no warning signs, or could not fully check
+- One verdict per link: dangerous, suspicious, official address, no warning signs, or could not fully check
 - Says which checks could not run instead of treating them as clean
 - An experimental ML classifier runs but is not shown, because it has not been measured yet
 - Telegram message response per detected URL
@@ -26,6 +26,8 @@ Telegram bot (ClickSafe) that analyzes messages and URLs to detect phishing / su
 - `core/config.py`: configuration (BOT_TOKEN, paths, feed URLs, TTL, timeouts)
 - `core/conversation.py`: Hebrew replies to messages without a link, help and safety advice
 - `core/formatters.py`: Hebrew reply for a checked link
+- `services/brands.py`: official domains of known brands
+- `services/site_identity.py`: recognises official addresses, imitations and shared hosting
 - `core/verdict.py`: turns all check results into one verdict
 - `services/url_utils.py`: URL extraction, normalization and redirect following (blocks internal addresses)
 - `services/feeds.py`: threat-feed download + local matching

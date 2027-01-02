@@ -5,6 +5,7 @@ import pytest
 
 from core.formatters import ADVICE, HEADLINES, format_analysis_result, format_message_analysis
 from core.schemas import AnalysisResult, MessageAnalysis, MlResult, UrlResult, Verdict
+from services.site_identity import SiteIdentity
 
 
 def _analysis(**overrides) -> AnalysisResult:
@@ -23,8 +24,8 @@ def _text(**overrides) -> str:
 
 @pytest.mark.parametrize("verdict", list(Verdict))
 def test_reply_starts_with_the_verdict_and_gives_advice(verdict):
-    text = _text(verdict=verdict)
-    assert text.startswith(HEADLINES[verdict])
+    text = _text(verdict=verdict, identity=SiteIdentity(official_name="בנק לאומי"))
+    assert text.startswith(HEADLINES[verdict].format(name="בנק לאומי"))
     assert ADVICE[verdict] in text
 
 

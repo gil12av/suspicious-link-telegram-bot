@@ -7,6 +7,7 @@ import pytest
 from core.schemas import UrlResult, Verdict
 from core.verdict import decide, missing_checks
 from services.feeds import FeedCheck
+from services.site_identity import SiteIdentity
 from services.link_checker import analyze_url, get_domain_age_days
 from services.url_utils import Resolution
 
@@ -19,11 +20,22 @@ class WhoisRecord:
 def test_domain_age_uses_the_registered_domain():
     created = datetime.datetime.now() - datetime.timedelta(days=365)
     with patch("services.link_checker._lookup_whois_record", return_value=WhoisRecord(created)) as lookup:
-        assert get_domain_age_days("www.google.co.il") == 365
-    lookup.assert_called_once_with("google.co.il")
+        assert get_domain_age_days("www.google.co.uk") == 365
+    lookup.assert_called_once_with("google.co.uk")
 
 
-@pytest.mark.parametrize("host", ["185.22.1.9", "someone.github.io"])
+@pytest.mark.parametrize("text, known", [
+    ("domain: leumi.co.il\nassigned:     18-01-1996\nvalidity:     N/A\n", True),
+    ("% No data was found to match the request criteria.", False),
+])
+def test_israeli_domain_age_comes_from_the_assigned_date(text, known):
+    with patch("services.link_checker.NICClient.whois_lookup", return_value=text) as lookup:
+        age = get_domain_age_days("www.leumi.co.il")
+    assert lookup.call_args.args[1] == "leumi.co.il"
+    assert (age is not None and age > 10_000) is known
+
+
+@pytest.mark.parametrize("host", ["185.22.1.9", "someone.github.io", "someone.weebly.com"])
 def test_domain_age_is_unknown_when_it_would_mislead(host):
     with patch("services.link_checker._lookup_whois_record") as lookup:
         assert get_domain_age_days(host) is None
@@ -44,7 +56,16 @@ def _result(**overrides):
     ({"feeds_hit": ["OpenPhish"], "domain_age_days": None}, Verdict.DANGEROUS),
     ({"domain_age_days": 2}, Verdict.SUSPICIOUS),
     ({"ssl_valid": False, "num_redirects": None}, Verdict.SUSPICIOUS),
-    ({"num_redirects": 3}, Verdict.SUSPICIOUS),
+    ({"num_redirects": 3}, Verdict.NO_FINDINGS),  # one weak sign is common on real sites
+    ({"num_redirects": 3, "domain_age_days": 90}, Verdict.SUSPICIOUS),
+    ({"identity": SiteIdentity(official_name="X")}, Verdict.OFFICIAL),
+    ({"identity": SiteIdentity(official_name="X"), "feeds_hit": ["OpenPhish"]}, Verdict.DANGEROUS),
+    ({"identity": SiteIdentity(official_name="X"), "ssl_valid": False}, Verdict.SUSPICIOUS),
+    ({"identity": SiteIdentity(imitates="X")}, Verdict.SUSPICIOUS),
+    ({"identity": SiteIdentity(imitates="X"), "domain_age_days": None}, Verdict.SUSPICIOUS),
+    ({"identity": SiteIdentity(imitates="X"), "domain_age_days": 4000}, Verdict.NO_FINDINGS),
+    ({"identity": SiteIdentity(shared_host="pages.dev")}, Verdict.NO_FINDINGS),
+    ({"identity": SiteIdentity(shared_host="pages.dev", random_name=True)}, Verdict.SUSPICIOUS),
     ({"domain": "185.22.1.9"}, Verdict.SUSPICIOUS),
     ({"normalized_url": "http://185.22.1.9/a"}, Verdict.SUSPICIOUS),
     ({"normalized_url": "https://paypal.com@evil.com"}, Verdict.SUSPICIOUS),
