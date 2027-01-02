@@ -8,6 +8,22 @@
 - The phishing run leaves the source list out of the check and may only open WHOIS connections (`guard.py`). It cannot see redirects, certificates or page content, so its score is partial.
 - Results per link are written to `benchmark/results/`, which is not committed.
 
+## With site identity, 2027-01-02
+
+The rules were written while looking at the 2026-12-30 phishing list, then measured once on a newer list with no links in common. Do not tune against a list and then report its score.
+
+| Measure | Result |
+|---|---|
+| New phishing caught without a list match | 113/236 (47.9%); the previous rules catch 33/236 (14.0%) on the same links |
+| Phishing sites caught, counting each site once | 92/193 (47.7%) |
+| Phishing reported as an official site | 0/236 |
+| False alarms on legitimate sites | 2/233 (0.9%), see below |
+| Domain age known, legitimate / phishing | 89% / 34% |
+
+- The two false alarms were 012.net.il (invalid certificate) and hotmobile.co.il. The second was missing from the official list and was added after the run.
+- The legitimate list also grew by 34 links, including names that look like brands. Some rules were adjusted after seeing those links, so that part is not an independent test.
+- Most of what is still missed is on shared hosting with an ordinary name, where only the page content gives it away.
+
 ## Baseline, 2026-12-30
 
 | Measure | Result |

@@ -14,6 +14,7 @@ import logging
 import re
 import time
 from collections import Counter, defaultdict
+from dataclasses import asdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
@@ -100,6 +101,7 @@ def report_phishing(results: list[UrlResult]) -> None:
     for reason, count in reasons.most_common():
         print(f"  {count:4}  {reason}")
     print("Caught without the source list:", percent(sum(r.verdict in WARNED for r in results), len(results)))
+    print("Wrongly 'official':            ", percent(sum(r.verdict is Verdict.OFFICIAL for r in results), len(results)))
     print("Wrongly 'no findings':         ", percent(sum(r.verdict is Verdict.NO_FINDINGS for r in results), len(results)))
 
 
@@ -132,7 +134,7 @@ def main() -> None:
     out = HERE / "results" / f"{args.kind}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(
-        [{**vars(r), "verdict": r.verdict.value} for r in results], ensure_ascii=False, indent=1
+        [{**asdict(r), "verdict": r.verdict.value} for r in results], ensure_ascii=False, indent=1
     ), encoding="utf-8")
 
 

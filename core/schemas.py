@@ -10,9 +10,12 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional
 
+from services.site_identity import SiteIdentity
+
 
 class Verdict(Enum):
     """התשובה למשתמש"""
+    OFFICIAL = "official"
     DANGEROUS = "dangerous"
     SUSPICIOUS = "suspicious"
     NO_FINDINGS = "no_findings"
@@ -31,6 +34,7 @@ class UrlResult:
     feeds_hit: List[str]  # רשימת מקורות שהתאימו (OpenPhish, URLhaus)
     feeds_unavailable: List[str] = field(default_factory=list)  # רשימות שלא נבדקו
     feeds_similar: List[str] = field(default_factory=list)  # אותו דף עם פרמטרים אחרים
+    identity: SiteIdentity = field(default_factory=SiteIdentity)
     verdict: Verdict = Verdict.INCOMPLETE
     reasons: List[str] = field(default_factory=list)  # הסיבות למסקנה
 

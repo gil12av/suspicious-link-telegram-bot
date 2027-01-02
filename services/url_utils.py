@@ -115,6 +115,11 @@ def is_ip_host(host: str) -> bool:
         return False
 
 
+def public_suffixes(host: str, include_private: bool = False) -> tldextract.ExtractResult:
+    """פירוק המארח. include_private מתייחס גם ל-github.io וכדומה כסיומת."""
+    return (_ALL_SUFFIXES if include_private else _ICANN_SUFFIXES)(host)
+
+
 def registrable_domain(host: str) -> Optional[str]:
     """
     הדומיין שנרשם בפועל: www.google.co.il -> google.co.il

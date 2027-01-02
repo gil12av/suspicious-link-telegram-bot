@@ -11,6 +11,7 @@ from core.verdict import missing_checks
 from services.url_utils import get_host
 
 HEADLINES = {
+    Verdict.OFFICIAL: "✅ <b>זו הכתובת הרשמית של {name}</b>",
     Verdict.DANGEROUS: "🚨 <b>לא להיכנס לקישור הזה!</b>",
     Verdict.SUSPICIOUS: "⚠️ <b>הקישור הזה נראה לי חשוד</b>",
     # לא 👍 או ✅: מי שקורא רק את השורה הראשונה יבין מזה שהאתר בטוח
@@ -19,6 +20,10 @@ HEADLINES = {
 }
 
 ADVICE = {
+    Verdict.OFFICIAL: (
+        "הכתובת עצמה אמיתית, אבל זה לא אומר שההודעה שקיבלת אמיתית. "
+        "קוד שהגיע ב-SMS לא מוסרים לאף אחד, גם אם מבקשים יפה."
+    ),
     Verdict.DANGEROUS: "הכי בטוח למחוק את ההודעה ולא למסור שום פרט.",
     Verdict.SUSPICIOUS: (
         "עדיף לא להזין שם סיסמה או פרטי אשראי. אם זה אמור להיות גוף מוכר, "
@@ -31,6 +36,7 @@ ADVICE = {
     Verdict.INCOMPLETE: "עד שיהיה ברור יותר, עדיף להתייחס אליו בזהירות ולא למסור פרטים.",
 }
 
+WARNINGS = (Verdict.DANGEROUS, Verdict.SUSPICIOUS)
 MAX_LINK_LENGTH = 60
 
 
@@ -66,13 +72,14 @@ def _details(url: UrlResult) -> str:
 def format_analysis_result(result: AnalysisResult) -> str:
     """תוצאת ה-ML לא מוצגת עד שיימדד שהיא אמינה."""
     url = result.url_result
-    lines = [HEADLINES[url.verdict], _short_link(url.original_url)]
+    headline = HEADLINES[url.verdict].format(name=escape(url.identity.official_name or ""))
+    lines = [headline, _short_link(url.original_url)]
     started_at = get_host(url.normalized_url).removeprefix("www.")
     if url.domain and url.domain.removeprefix("www.") != started_at:
         lines.append(f"מוביל אל {_short_link(url.domain)}")
 
     if url.reasons:
-        lines += ["", "<b>למה?</b>", *(f"• {escape(reason)}" for reason in url.reasons)]
+        lines += ["", "<b>למה?</b>" if url.verdict in WARNINGS else "<b>שווה לשים לב:</b>", *(f"• {escape(reason)}" for reason in url.reasons)]
     lines += ["", ADVICE[url.verdict]]
 
     missing = missing_checks(url)
