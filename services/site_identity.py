@@ -9,7 +9,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable, List, Optional, Set
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .brands import (
     BRANDS, FREE_HOSTING, LURE_WORDS, PUBLIC_PAGE_HOSTS, SUSPECT_PATH_WORDS, SUSPECT_WORDS, Brand,
@@ -26,6 +26,7 @@ _LOOKALIKES = str.maketrans({
 # ספרות שמחליפות אותיות. ל-1 יש שתי קריאות
 _DIGITS = [str.maketrans("01345789", "oieastbg"), str.maketrans("01345789", "oleastbg")]
 
+DISTINCTIVE_BRANDS = [brand for brand in BRANDS if not brand.common_word]
 MIN_FUZZY_LENGTH = 6
 RANDOM_NAME_PARTS = 3
 RANDOM_PART_LENGTH = 6
@@ -116,13 +117,17 @@ def _imitates(brand: Brand, labels: List[str], has_lure: bool) -> Optional[bool]
                 # מילה רגילה: רק כמילה שלמה, ורק לצד מילת פיתוי
                 if has_lure and keyword in as_written:
                     return False
-                if len(keyword) >= 5 and keyword in variants - as_written and plain != label.lower():
+                if len(keyword) >= 5 and keyword in variants - as_written:
                     return True
                 continue
             if keyword in as_written:
                 return False
             if keyword in variants and len(keyword) >= 4:
                 return True
+            # שם קצר שהודבק למילת פיתוי: leumibank, secureleumi
+            if len(keyword) >= 4 and any(
+                    keyword + word in as_written or word + keyword in as_written for word in LURE_WORDS):
+                return False
             if len(keyword) < MIN_FUZZY_LENGTH:
                 continue
             if any(keyword in token for token in as_written):
@@ -171,6 +176,13 @@ def _embedded_address(host: str) -> Optional[str]:
     return None
 
 
+def _inspect_page_path(identity: SiteIdentity, path: str, owner: Optional[Brand] = None) -> None:
+    """באירוח משותף גם שם הדף נבחר על ידי מי שפתח אותו"""
+    parts = [part for part in re.split(r"[^a-z0-9-]+", path.lower()) if part]
+    identity.lure_words = sorted({*identity.lure_words, *_words_from(parts, SUSPECT_PATH_WORDS)})
+    identity.mentions = _find_brand(parts, False, [b for b in DISTINCTIVE_BRANDS if b is not owner])[0]
+
+
 def _identify_host(host: str, path: str = "") -> SiteIdentity:
     host = host.lower().rstrip(".")
     identity = SiteIdentity()
@@ -182,6 +194,8 @@ def _identify_host(host: str, path: str = "") -> SiteIdentity:
     if brand:
         if not identity.shared_host and not brand.user_content:
             identity.official_name = brand.name
+        if identity.shared_host:
+            _inspect_page_path(identity, path, owner=brand)
         return identity
 
     suffix = identity.shared_host or public_suffixes(host).suffix
@@ -201,12 +215,10 @@ def _identify_host(host: str, path: str = "") -> SiteIdentity:
     if identity.imitates:
         return identity
 
-    distinctive = [b for b in BRANDS if not b.common_word]
     if identity.shared_host:
-        path_labels = [part for part in re.split(r"[^a-z0-9-]+", path.lower()) if part]
-        rest = path_labels
-        identity.lure_words = sorted({*identity.lure_words, *_words_from(path_labels, SUSPECT_PATH_WORDS)})
-    identity.mentions = _find_brand(rest, False, distinctive)[0]
+        _inspect_page_path(identity, path)
+    else:
+        identity.mentions = _find_brand(rest, False, DISTINCTIVE_BRANDS)[0]
     return identity
 
 
@@ -241,6 +253,16 @@ def _ordinary_address(url: str) -> bool:
     """בלי פורט חריג ובלי שם משתמש לפני @"""
     try:
         parts = urlsplit(url)
-        return parts.port in (None, 80, 443) and "@" not in parts.netloc
+        return parts.port in (None, 80, 443) and "@" not in parts.netloc and "%" not in parts.netloc
     except ValueError:
         return False
+
+
+def may_forward(url: str, visited: bool) -> bool:
+    """
+    האם הכתובת יכולה להעביר לאתר אחר? אתרים רשמיים כוללים לפעמים דפי הפניה.
+    בלי לפתוח את הקישור, כל פרמטר הוא אפשרות כזו. אחרי פתיחה, רק כתובת שמופיעה בתוך הכתובת.
+    """
+    parts = urlsplit(url)
+    inside = unquote(unquote(f"{parts.path}?{parts.query}#{parts.fragment}")).lower()
+    return "//" in inside or "http:" in inside or "https:" in inside or (not visited and bool(parts.query))

@@ -6,6 +6,7 @@ from typing import List, Tuple
 from urllib.parse import urlsplit
 
 from core.schemas import UrlResult, Verdict
+from services.site_identity import may_forward
 from services.url_utils import get_host, is_ip_host
 
 NEW_DOMAIN_DAYS = 30
@@ -24,6 +25,8 @@ def _days_ago(days: int) -> str:
 
 def _brand_name_is_probably_innocent(result: UrlResult) -> bool:
     """אתר ותיק ששמו מזכיר מותג הוא לרוב עסק אחר או אתר מקומי של אותו מותג (amazonia, ing.de)"""
+    if result.identity.disguised:  # אין סיבה תמימה לכתוב paypal באות קירילית
+        return False
     return result.domain_age_days is not None and result.domain_age_days >= ESTABLISHED_DOMAIN_DAYS
 
 
@@ -43,6 +46,8 @@ def _strong_signs(result: UrlResult) -> List[str]:
         signs.append("במקום שם של אתר יש בקישור מספרים (כתובת IP). אתרים רגילים לא עושים את זה")
     if "@" in urlsplit(result.normalized_url).netloc:
         signs.append("יש בקישור סימן @ שמסתיר לאן הוא באמת מוביל")
+    if "%" in urlsplit(result.normalized_url).netloc:
+        signs.append("שם האתר כתוב בקידוד שמסתיר את הכתובת האמיתית")
     if result.domain_age_days is not None and result.domain_age_days < NEW_DOMAIN_DAYS:
         signs.append(f"האתר חדש מאוד, הדומיין נרשם {_days_ago(result.domain_age_days)}")
     if result.ssl_valid is False:
@@ -88,8 +93,13 @@ def decide(result: UrlResult) -> Tuple[Verdict, List[str]]:
     strong, weak = _strong_signs(result), _weak_signs(result)
     if strong or len(weak) >= 2:
         return Verdict.SUSPICIOUS, strong + weak
-    if result.identity.official_name:
+    official = result.identity.official_name
+    visited = result.num_redirects is not None
+    feed_checked = REQUIRED_FEED not in result.feeds_unavailable
+    if official and may_forward(result.normalized_url, visited):
+        return Verdict.INCOMPLETE, [f"הכתובת שייכת ל{official}, אבל הקישור יכול להעביר משם לאתר אחר"]
+    if official and feed_checked:
         return Verdict.OFFICIAL, []
-    if result.num_redirects is None or REQUIRED_FEED in result.feeds_unavailable:
+    if not visited or not feed_checked:
         return Verdict.INCOMPLETE, weak
     return Verdict.NO_FINDINGS, weak

@@ -46,6 +46,10 @@ def test_not_called_official(urls):
     ("https://xn--pypal-4ve.com/", "PayPal", True),  # Cyrillic a
     ("https://instagramlogin08.blogspot.com/", "Instagram", False),
     ("https://bit-pay-confirm.xyz/", "ביט", False),
+    ("https://leumibank.com/", "בנק לאומי", False),
+    ("https://secureleumi.com/", "בנק לאומי", False),
+    ("https://b00king-confirm.com/", "Booking", True),
+    ("https://app1e-verify.com/", "Apple", True),
     ("https://s.co/a", None, False),
 ])
 def test_imitation(url, name, disguised):
@@ -83,6 +87,15 @@ def test_shared_host(host, service):
 ])
 def test_random_name(url, random_name):
     assert identify([url]).random_name is random_name
+
+
+@pytest.mark.parametrize("url, brand", [
+    ("https://sites.google.com/view/leumi-login-verify", "בנק לאומי"),
+    ("https://docs.google.com/forms/d/e/paypal-verify/viewform", "PayPal"),
+    ("https://sites.google.com/view/google-tips", None),
+])
+def test_page_name_on_a_known_company_public_host(url, brand):
+    assert identify([url]).mentions == brand
 
 
 def test_fake_appeal_page_on_shared_hosting():
